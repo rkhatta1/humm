@@ -1,0 +1,9 @@
+allowBuilds:
+  electron: true
+  electron-winstaller: true
+
+blockExoticSubdeps: false
+
+minimumReleaseAge: 21600
+
+nodeLinker: hoisted

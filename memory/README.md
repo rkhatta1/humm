@@ -1,0 +1,39 @@
+# Agent memory
+
+## 2026-08-24 — Electron scaffold
+
+- Stack: Electron Forge 7, Electron 43, Vite 8, TypeScript 7, React 19, Tailwind CSS 4, pnpm 11.
+- `minimumReleaseAge: 21600` in `pnpm-workspace.yaml` enforces a 15-day maturity window for direct and transitive packages. Direct versions therefore mean "latest mature," not necessarily the registry's newest release.
+- Oxlint replaces the Forge template's ESLint/typescript-eslint stack. typescript-eslint 8.x declares TypeScript support only below 6.1, so retaining it with TypeScript 7 would create an invalid peer graph.
+- `@electron/fuses` remains on 1.8.0 because the latest Forge `plugin-fuses` 7.11.2 requires `@electron/fuses ^1`; v2 is not currently compatible.
+- Renderer entry: `src/renderer.tsx`; Electron main entry: `src/main.ts`.
+- Security baseline is explicit: sandbox enabled, context isolation enabled, Node integration disabled.
+- Use Node 24.9.0 (`.nvmrc`). With local Node 26.5.0, Forge 7.11.2 exits during package finalization with code 0 but creates no `out/` artifact. Node 24 produces `out/humm-linux-x64` correctly.
+- Vite 8 packaging currently emits an upstream Forge warning because Forge 7.11.2 still passes deprecated `inlineDynamicImports`; packaging succeeds.
+- `.handoff/kivi-electron-first-slice.md` refers to `memory/kivi-linux.md`, but that source file was absent when the scaffold was created. Recover it before implementing Sarvam integration.
+
+## 2026-08-24 — Dictation configuration/security seam
+
+- Shared renderer contract: `src/dictation-contract.ts`; preload exposes only `window.humm.getReadiness()`.
+- Main security policy: `src/main/security-policy.ts`; reuse its sender and Dictation identity validation when adding IPC channels.
+- Development reads `.env.local` with `process.loadEnvFile`; packaged output does not contain that file. Never surface provider credentials through shared contracts or logs.
+- Permission handling is deny-by-default and allows only top-level audio capture from the active trusted renderer.
+- For Forge commands on this machine, put Node 24 first in `PATH`; invoking Node 24 while leaving Node 26 first for child scripts recreates the silent finalization/no-artifact failure.
+
+## 2026-08-24 — Simulated Dictation seam
+
+- `src/main/dictation-session.ts` owns the Dictation lifecycle, transcript authority, one-origin monotonic timeline, stale/post-terminal provider rejection, and terminal transport cleanup behind `start`, `stop`, and `dispose`.
+- `src/main/simulated-provider-transport.ts` is the deterministic ticket 02 adapter. Ticket 04 should replace this adapter at the existing provider seam, not move provider protocol into IPC or renderer code.
+- Start/stop are typed request-response IPC; updates are identity-bearing snapshots sent main-to-renderer. Preload wraps Electron events and never exposes their raw event objects.
+- Main permits one active Dictation, validates trusted sender plus new/known UUID identity, and disposes active transport on window/application shutdown.
+- Renderer pointer, Space, and Enter holds share one lifecycle. New presses replace the prior snapshot; mismatched and post-terminal updates are ignored.
+- Ticket 02 verification: 7 tests, typecheck, lint, Node 24 package, packaged-content check, and live Electron pointer/Enter/Space flows all pass.
+
+## 2026-08-24 — Ephemeral microphone PCM seam
+
+- `src/renderer/microphone-capture.ts` owns one ephemeral `MediaStream`, Web Audio graph, and cleanup. `src/pcm-capture-worklet.ts` emits silent-output, provider-ready PCM without playing microphone audio.
+- `src/audio/pcm.ts` is the pure conversion seam: channel averaging, streaming resampling to mono 16 kHz, signed little-endian linear16 encoding, and exact 640-sample/40 ms chunks.
+- Preload audio is one-way and identity/sequence-bearing. `src/main/security-policy.ts` accepts only exact 1,280-byte chunks from the active top-level renderer and rejects stale, unknown, or malformed input without content logging.
+- `DictationSession.acceptAudio` owns ordered delivery, a five-second/160,000-byte startup cap, in-order draining, first-audio timing, release latching, startup timeout cleanup, and non-error No Speech when release has no PCM.
+- `SimulatedProviderTransport` remains only as the provider-side ticket 03 demo seam and now reacts to received PCM. Ticket 04 should replace it at `DictationProviderTransport`; capture, IPC, and PCM conversion should remain provider-agnostic.
+- Ticket 03 verification: 20 tests, typecheck, lint, Node 24 package, packaged-content check, and packaged Electron fake-microphone checks for live/ended tracks, pointer drift, blur, release, first-audio, and forced capture failure all pass.
