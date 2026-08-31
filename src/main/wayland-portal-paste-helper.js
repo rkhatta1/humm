@@ -1,5 +1,6 @@
 #!/usr/bin/gjs -m
 
+import Atspi from 'gi://Atspi?version=2.0';
 import Gio from 'gi://Gio';
 import GioUnix from 'gi://GioUnix';
 import GLib from 'gi://GLib';
@@ -182,10 +183,39 @@ const prepare = async () => {
 const notifyKeycode = (keycode, state) =>
   portal.NotifyKeyboardKeycodeAsync(sessionHandle, {}, keycode, state);
 
+const activeApplicationName = () => {
+  try {
+    if (!Atspi.is_initialized()) Atspi.init();
+    const desktop = Atspi.get_desktop(0);
+
+    for (let appIndex = 0; appIndex < desktop.get_child_count(); appIndex += 1) {
+      try {
+        const application = desktop.get_child_at_index(appIndex);
+        for (
+          let windowIndex = 0;
+          windowIndex < application.get_child_count();
+          windowIndex += 1
+        ) {
+          const window = application.get_child_at_index(windowIndex);
+          if (window.get_state_set().contains(Atspi.StateType.ACTIVE)) {
+            return application.get_name() || undefined;
+          }
+        }
+      } catch {
+        // An inaccessible application must not block clipboard delivery.
+      }
+    }
+  } catch {
+    // Unknown targets use the normal clipboard accelerator.
+  }
+
+  return undefined;
+};
+
 const paste = () => {
   if (!sessionHandle) throw new Error('Portal session is not ready');
 
-  return sendPasteChord(notifyKeycode);
+  return sendPasteChord(notifyKeycode, activeApplicationName());
 };
 
 const respond = (id, status) => print(JSON.stringify({ id, status }));

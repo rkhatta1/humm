@@ -1,6 +1,6 @@
 # Clipboard Delivery
 
-Status: Clipboard Delivery accepted; Automatic Paste implemented, live acceptance pending
+Status: Clipboard Delivery and Automatic Paste accepted
 
 ## Live acceptance
 
@@ -8,6 +8,8 @@ Accepted on Ubuntu GNOME 46 Wayland on 2026-08-31. With Humm unfocused, a
 Ctrl+Shift+Space Dictation completed and its exact Final Transcript was
 available to paste in another application. This specifically validates the
 native Wayland adapter that replaced Electron's focus-bound clipboard write.
+Automatic Paste was also accepted live in Codex, Ghostty, and other tested
+desktop inputs after target-aware chord routing was added.
 
 ## Scope
 
@@ -49,13 +51,15 @@ resolves as `copied` because the clipboard remains the authoritative fallback.
 `src/main/wayland-portal-paste.ts` owns one GJS helper process and serializes a
 small content-free JSON command protocol. The helper obtains keyboard access
 through `org.freedesktop.portal.RemoteDesktop`; transcript text never crosses
-that protocol. After Clipboard Delivery, it emits physical Linux keycodes for
-`Left Shift+Insert`, accepted by the current Chromium/GTK target probe. Physical
-keycodes avoid Mutter's fallible keysym-to-keycode translation. Both keys are
-released in nested cleanup even if an intermediate portal call fails. Target
-bindings still apply: the installed Ghostty configuration maps `Shift+Insert`
-to primary-selection paste and `Ctrl+Shift+V` to clipboard paste, so Ghostty
-clipboard compatibility remains a separate acceptance decision.
+that protocol. After Clipboard Delivery, the helper identifies the active
+application through AT-SPI and emits paced physical Linux keycodes. Codex
+receives `Left Shift+Insert`; all other applications and lookup failures receive
+`Left Ctrl+Left Shift+V`. This matches Ghostty's normal-clipboard binding rather
+than its `Shift+Insert` primary-selection binding. Application names are used
+only for the immediate decision and are neither retained nor logged. Physical
+keycodes avoid Mutter's fallible keysym-to-keycode translation. Successfully
+pressed keys are released in reverse order even if an intermediate portal call
+fails.
 
 The shortcut daemon distinguishes chord `released` from `cleared`. Dictation
 stops on release, while portal paste waits for clear—every participating Ctrl,
@@ -82,9 +86,9 @@ https://www.electronjs.org/docs/latest/api/clipboard
 
 Automated tests prove final-only eligibility, exact-text delivery, platform
 adapter selection, one attempt per Dictation, failure isolation, paste-after-
-copy ordering, helper lifecycle, physical paste-chord ordering, and recovery on
-the next Dictation. A deterministic GNOME Wayland probe also proved that
-unfocused Electron ownership fails while `wl-copy` succeeds. Live acceptance
-confirmed Clipboard Delivery from an unfocused Dictation. Final Automatic
-Paste acceptance remains manual because a fresh portal session requires a
-human security-consent action.
+copy ordering, helper lifecycle, target-aware paced paste-chord ordering, and
+recovery on the next Dictation. A deterministic GNOME Wayland probe also proved
+that unfocused Electron ownership fails while `wl-copy` succeeds. Live
+acceptance confirmed Clipboard Delivery and Automatic Paste from unfocused
+Dictation in Codex, Ghostty, and other tested desktop inputs. The final suite
+contains 39 passing tests; lint and typecheck are clean.
