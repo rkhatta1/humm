@@ -7,7 +7,7 @@
   "private": true,
   "packageManager": "pnpm@11.23.0",
   "scripts": {
-    "start": "electron-forge start",
+    "start": "electron-forge start -- --ozone-platform=x11",
     "package": "electron-forge package",
     "make": "electron-forge make",
     "publish": "electron-forge publish",

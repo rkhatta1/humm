@@ -1,4 +1,5 @@
 import type { ForgeConfig } from '@electron-forge/shared-types';
+import { resolve } from 'node:path';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerZIP } from '@electron-forge/maker-zip';
 import { MakerDeb } from '@electron-forge/maker-deb';
@@ -19,8 +20,16 @@ const config: ForgeConfig = {
   makers: [
     new MakerSquirrel({}),
     new MakerZIP({}, ['darwin']),
-    new MakerRpm({}),
-    new MakerDeb({}),
+    new MakerRpm({
+      options: {
+        execArguments: ['--ozone-platform=x11'],
+      },
+    }),
+    new MakerDeb({
+      options: {
+        desktopTemplate: resolve('packaging/linux/humm.desktop.ejs'),
+      },
+    }),
   ],
   plugins: [
     new VitePlugin({

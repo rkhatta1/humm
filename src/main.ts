@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   clipboard,
   ipcMain,
+  screen,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   type WebContents,
@@ -28,6 +29,7 @@ import { ShortcutDaemonClient } from './main/shortcut-daemon-client';
 import { ShortcutClearGate } from './main/shortcut-clear-gate';
 import { createSystemClipboardWriter } from './main/system-clipboard-writer';
 import { WaylandPortalPaste } from './main/wayland-portal-paste';
+import { getOverlayBounds } from './main/overlay-window';
 
 type SecurityPolicy = ReturnType<typeof createSecurityPolicy>;
 
@@ -302,11 +304,27 @@ const createPermissionContext = (
 
 const createWindow = async () => {
   const trustedRendererUrl = getRendererUrl();
+  const getCurrentOverlayBounds = () =>
+    getOverlayBounds(
+      screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+    );
   const mainWindow = new BrowserWindow({
-    width: 800,
-    height: 600,
+    ...getCurrentOverlayBounds(),
+    alwaysOnTop: true,
+    backgroundColor: '#00000000',
+    frame: false,
+    fullscreenable: false,
+    hasShadow: false,
+    maximizable: false,
+    minimizable: false,
+    movable: false,
+    resizable: false,
+    show: false,
+    skipTaskbar: true,
+    transparent: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      backgroundThrottling: false,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -314,6 +332,8 @@ const createWindow = async () => {
       allowRunningInsecureContent: false,
     },
   });
+
+  mainWindow.setIgnoreMouseEvents(true);
 
   const securityPolicy = createSecurityPolicy({
     trustedWebContentsId: mainWindow.webContents.id,
@@ -380,11 +400,15 @@ const createWindow = async () => {
   });
 
   await mainWindow.loadURL(trustedRendererUrl);
+  mainWindow.showInactive();
 
   const shortcutClient = new ShortcutDaemonClient({
     socketPath: SHORTCUT_SOCKET_PATH,
     onTransition: (transition) => {
-      if (transition === 'pressed') shortcutClearGate.block();
+      if (transition === 'pressed') {
+        shortcutClearGate.block();
+        mainWindow.setBounds(getCurrentOverlayBounds(), false);
+      }
       if (transition === 'cleared') {
         shortcutClearGate.clear();
         return;
