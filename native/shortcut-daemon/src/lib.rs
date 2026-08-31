@@ -17,6 +17,79 @@ pub enum DeviceSignal {
     Lost,
 }
 
+pub const CONTROL_KEYS: [u16; 2] = [29, 97];
+pub const SHIFT_KEYS: [u16; 2] = [42, 54];
+pub const SPACE_KEY: u16 = 57;
+pub const CHORD_KEYS: [u16; 5] = [
+    CONTROL_KEYS[0],
+    CONTROL_KEYS[1],
+    SHIFT_KEYS[0],
+    SHIFT_KEYS[1],
+    SPACE_KEY,
+];
+
+#[derive(Default)]
+pub struct ChordState {
+    pressed_keys: HashSet<u16>,
+}
+
+impl ChordState {
+    pub fn from_pressed_keys(keys: impl IntoIterator<Item = u16>) -> Self {
+        Self {
+            pressed_keys: keys
+                .into_iter()
+                .filter(|key| CHORD_KEYS.contains(key))
+                .collect(),
+        }
+    }
+
+    pub fn is_pressed(&self) -> bool {
+        CONTROL_KEYS
+            .iter()
+            .any(|key| self.pressed_keys.contains(key))
+            && SHIFT_KEYS.iter().any(|key| self.pressed_keys.contains(key))
+            && self.pressed_keys.contains(&SPACE_KEY)
+    }
+
+    pub fn apply(&mut self, key_code: u16, value: i32) -> Option<DeviceSignal> {
+        if !CHORD_KEYS.contains(&key_code) || value == 2 {
+            return None;
+        }
+
+        let was_pressed = self.is_pressed();
+        match value {
+            0 => {
+                self.pressed_keys.remove(&key_code);
+            }
+            1 => {
+                self.pressed_keys.insert(key_code);
+            }
+            _ => return None,
+        }
+        let is_pressed = self.is_pressed();
+
+        match (was_pressed, is_pressed) {
+            (false, true) => Some(DeviceSignal::Pressed),
+            (true, false) => Some(DeviceSignal::Released),
+            _ => None,
+        }
+    }
+
+    pub fn replace_pressed_keys(
+        &mut self,
+        keys: impl IntoIterator<Item = u16>,
+    ) -> Option<DeviceSignal> {
+        let was_pressed = self.is_pressed();
+        *self = Self::from_pressed_keys(keys);
+
+        match (was_pressed, self.is_pressed()) {
+            (false, true) => Some(DeviceSignal::Pressed),
+            (true, false) => Some(DeviceSignal::Released),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ShortcutTransition {
     Pressed,
@@ -280,7 +353,30 @@ unsafe extern "C" {
 
 #[cfg(test)]
 mod tests {
-    use super::{DeviceSignal, ShortcutState, ShortcutTransition};
+    use super::{ChordState, DeviceSignal, ShortcutState, ShortcutTransition};
+
+    #[test]
+    fn emits_edges_only_for_ctrl_shift_space_on_one_keyboard() {
+        let mut chord = ChordState::default();
+
+        assert_eq!(chord.apply(29, 1), None);
+        assert_eq!(chord.apply(42, 1), None);
+        assert_eq!(chord.apply(57, 1), Some(DeviceSignal::Pressed));
+        assert_eq!(chord.apply(57, 2), None);
+        assert_eq!(chord.apply(29, 0), Some(DeviceSignal::Released));
+        assert_eq!(chord.apply(97, 1), Some(DeviceSignal::Pressed));
+        assert_eq!(chord.apply(54, 1), None);
+        assert_eq!(chord.apply(42, 0), None);
+        assert_eq!(chord.apply(57, 0), Some(DeviceSignal::Released));
+        assert_eq!(
+            chord.replace_pressed_keys([29, 42, 57]),
+            Some(DeviceSignal::Pressed),
+        );
+        assert_eq!(
+            chord.replace_pressed_keys([29, 42]),
+            Some(DeviceSignal::Released),
+        );
+    }
 
     #[test]
     fn emits_only_global_edges_and_releases_when_the_last_device_is_lost() {

@@ -1,7 +1,7 @@
 # Humm shortcut daemon
 
 Linux-only, socket-activated evdev observer for Humm's global hold lifecycle.
-It emits only the configured key's aggregate boolean state; it never grabs a
+It emits only Ctrl+Shift+Space's aggregate boolean state; it never grabs a
 device or accepts client commands.
 
 ## Build and test
@@ -17,11 +17,12 @@ systemd-provided listening socket on file descriptor 3 and a root-owned
 `/etc/humm/shortcutd.conf` with mode `0640`:
 
 ```ini
-KEY=KEY_LEFTCTRL
+SHORTCUT=CTRL+SHIFT+SPACE
 ALLOWED_UID=1000
 ```
 
-Only `KEY_LEFTCTRL` is accepted in this slice. `ALLOWED_UID` is the desktop
+Only `CTRL+SHIFT+SPACE` is accepted. Either Ctrl and either Shift are valid,
+but all three keys must be held on one keyboard. `ALLOWED_UID` is the desktop
 user allowed to connect after the socket's `humm` group permission check.
 
 Install the files under `packaging/linux/` using the distribution package
@@ -37,8 +38,8 @@ Each newline-delimited frame is an authoritative snapshot:
 1 <daemon-epoch> <monotonic-sequence> <pressed|released>
 ```
 
-The daemon sends at least one frame per second. It aggregates the configured
-key across eligible udev-classified keyboards, ignores repeats, reconciles
+The daemon sends at least one frame per second. It aggregates the completed
+chord across eligible udev-classified keyboards, ignores repeats, reconciles
 `SYN_DROPPED`, and emits release when a pressed device disappears. It exits
 after its authenticated client disconnects, closing every evdev descriptor.
 

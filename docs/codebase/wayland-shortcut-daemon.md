@@ -1,12 +1,13 @@
 # Wayland global shortcut daemon
 
-Status: IMPLEMENTED; live happy path accepted
+Status: IMPLEMENTED; Ctrl+Shift+Space live acceptance passed
 
 ## Live acceptance
 
-Accepted on Ubuntu GNOME 46 Wayland on 2026-08-31. With Humm unfocused,
-physical Left Ctrl press/release started and stopped one Dictation and produced
-a complete mixed English/Hinglish Final Transcript.
+The current Ctrl+Shift+Space chord was accepted on Ubuntu GNOME 46 Wayland on
+2026-08-31. With Humm unfocused, the chord started and stopped one Dictation,
+produced a Final Transcript, and allowed that transcript to be pasted into the
+focused application. Ctrl alone no longer drives Humm.
 
 Observed timeline for the accepted 16-second Dictation:
 
@@ -58,10 +59,11 @@ keeps the first production slice dependency-free and bounds add/remove latency
 without persisting unstable event-node names. A libudev monitor remains a valid
 later replacement if the one-second bound proves inadequate.
 
-State is tracked per open device and aggregated across keyboards. Repeats are
-ignored. Removal, EOF, and read failure remove that device's contribution.
-`SYN_DROPPED` discards events through the next `SYN_REPORT`, then uses
-`EVIOCGKEY` to rebuild the configured key's state.
+Chord state is tracked per open device and completed chords are aggregated
+across keyboards. Either Ctrl and either Shift are valid, but Ctrl, Shift, and
+Space must be held on one keyboard. Repeats are ignored. Removal, EOF, and read
+failure remove that device's contribution. `SYN_DROPPED` discards events
+through the next `SYN_REPORT`, then uses `EVIOCGKEY` to rebuild chord state.
 
 ## Socket contract
 
@@ -87,7 +89,7 @@ and synchronously reconciles local state to `released` before retrying.
 unknown or duplicate fields. This slice accepts only:
 
 ```ini
-KEY=KEY_LEFTCTRL
+SHORTCUT=CTRL+SHIFT+SPACE
 ALLOWED_UID=<desktop numeric UID>
 ```
 
@@ -110,8 +112,7 @@ static integration.
 Completed live:
 
 1. Installed the daemon/systemd assets on Ubuntu GNOME 46.
-2. Confirmed Left Ctrl press/release starts/stops Dictation while Humm is
-   unfocused.
+2. Confirmed Ctrl+Shift+Space starts/stops Dictation while Humm is unfocused.
 3. Confirmed daemon kill/restart/reconnect while idle and clean exit after the
    Electron client disconnects.
 

@@ -12,7 +12,10 @@ use std::sync::mpsc::{self, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use humm_shortcutd::{DeviceSignal, PeerChange, ShortcutServer, ShortcutState};
+use humm_shortcutd::{
+    CHORD_KEYS, CONTROL_KEYS, ChordState, DeviceSignal, PeerChange, SHIFT_KEYS, SPACE_KEY,
+    ShortcutServer, ShortcutState,
+};
 
 const DEFAULT_CONFIG_PATH: &str = "/etc/humm/shortcutd.conf";
 const DEFAULT_INPUT_DIRECTORY: &str = "/dev/input";
@@ -30,7 +33,6 @@ const LETTER_KEYS: [u16; 26] = [
 ];
 
 struct Config {
-    key_code: u16,
     allowed_uid: u32,
     input_directory: PathBuf,
 }
@@ -105,7 +107,7 @@ fn load_config(path: &Path) -> io::Result<Config> {
     }
 
     let contents = fs::read_to_string(path)?;
-    let mut key_code = None;
+    let mut shortcut_configured = false;
     let mut allowed_uid = None;
     for (index, raw_line) in contents.lines().enumerate() {
         let line = raw_line.trim();
@@ -116,13 +118,13 @@ fn load_config(path: &Path) -> io::Result<Config> {
             .split_once('=')
             .ok_or_else(|| invalid_config(format!("invalid configuration line {}", index + 1)))?;
         match name.trim() {
-            "KEY" if key_code.is_none() && value.trim() == "KEY_LEFTCTRL" => {
-                key_code = Some(29);
+            "SHORTCUT" if !shortcut_configured && value.trim() == "CTRL+SHIFT+SPACE" => {
+                shortcut_configured = true;
             }
-            "KEY" if key_code.is_some() => {
-                return Err(invalid_config("duplicate KEY configuration"));
+            "SHORTCUT" if shortcut_configured => {
+                return Err(invalid_config("duplicate SHORTCUT configuration"));
             }
-            "KEY" => return Err(invalid_config("unsupported KEY configuration")),
+            "SHORTCUT" => return Err(invalid_config("unsupported SHORTCUT configuration")),
             "ALLOWED_UID" if allowed_uid.is_none() => {
                 allowed_uid = Some(
                     value
@@ -142,8 +144,11 @@ fn load_config(path: &Path) -> io::Result<Config> {
         }
     }
 
+    if !shortcut_configured {
+        return Err(invalid_config("SHORTCUT is required"));
+    }
+
     Ok(Config {
-        key_code: key_code.ok_or_else(|| invalid_config("KEY is required"))?,
         allowed_uid: allowed_uid.ok_or_else(|| invalid_config("ALLOWED_UID is required"))?,
         input_directory: PathBuf::from(DEFAULT_INPUT_DIRECTORY),
     })
@@ -242,20 +247,19 @@ fn reconcile_devices(
             continue;
         }
 
-        let Some((device, initially_pressed)) = open_eligible_keyboard(&path, config.key_code)?
-        else {
+        let Some((device, chord)) = open_eligible_keyboard(&path)? else {
             continue;
         };
         let id = *next_device_id;
         *next_device_id = next_device_id.wrapping_add(1);
         active_devices.insert(path.clone(), id);
-        if initially_pressed
+        if chord.is_pressed()
             && let Some(transition) = shortcut.apply(id, DeviceSignal::Pressed)
             && !server.send_state(transition.is_pressed())
         {
             return Ok(());
         }
-        spawn_device_reader(device, path, id, config.key_code, sender.clone());
+        spawn_device_reader(device, path, id, chord, sender.clone());
     }
 
     Ok(())
@@ -303,14 +307,18 @@ fn is_udev_keyboard(path: &Path) -> io::Result<bool> {
     Ok(contents.lines().any(|line| line == "E:ID_INPUT_KEYBOARD=1"))
 }
 
-fn open_eligible_keyboard(path: &Path, key_code: u16) -> io::Result<Option<(File, bool)>> {
+fn open_eligible_keyboard(path: &Path) -> io::Result<Option<(File, ChordState)>> {
     let device = match File::open(path) {
         Ok(device) => device,
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(None),
         Err(error) => return Err(error),
     };
     let capabilities = key_capabilities(&device)?;
-    let eligible = bit_is_set(&capabilities, key_code)
+    let eligible = bit_is_set(&capabilities, SPACE_KEY)
+        && CONTROL_KEYS
+            .iter()
+            .any(|key| bit_is_set(&capabilities, *key))
+        && SHIFT_KEYS.iter().any(|key| bit_is_set(&capabilities, *key))
         && LETTER_KEYS
             .iter()
             .all(|letter| bit_is_set(&capabilities, *letter));
@@ -319,8 +327,8 @@ fn open_eligible_keyboard(path: &Path, key_code: u16) -> io::Result<Option<(File
         return Ok(None);
     }
 
-    let pressed = key_is_pressed(&device, key_code)?;
-    Ok(Some((device, pressed)))
+    let chord = ChordState::from_pressed_keys(pressed_chord_keys(&device)?);
+    Ok(Some((device, chord)))
 }
 
 fn key_capabilities(device: &File) -> io::Result<Vec<u8>> {
@@ -351,11 +359,11 @@ fn spawn_device_reader(
     mut device: File,
     path: PathBuf,
     id: u64,
-    key_code: u16,
+    chord: ChordState,
     sender: Sender<DeviceMessage>,
 ) {
     thread::spawn(move || {
-        let result = observe_device(&mut device, id, &path, key_code, &sender);
+        let result = observe_device(&mut device, id, &path, chord, &sender);
         let message = match result {
             Ok(()) => DeviceMessage::Signal {
                 id,
@@ -372,7 +380,7 @@ fn observe_device(
     device: &mut File,
     id: u64,
     path: &Path,
-    key_code: u16,
+    mut chord: ChordState,
     sender: &Sender<DeviceMessage>,
 ) -> io::Result<()> {
     let mut sync_lost = false;
@@ -380,12 +388,9 @@ fn observe_device(
     while let Some(event) = read_event(device)? {
         if sync_lost {
             if event.event_type == EV_SYN && event.code == SYN_REPORT {
-                let signal = if key_is_pressed(device, key_code)? {
-                    DeviceSignal::Pressed
-                } else {
-                    DeviceSignal::Released
-                };
-                send_signal(sender, id, path, signal)?;
+                if let Some(signal) = chord.replace_pressed_keys(pressed_chord_keys(device)?) {
+                    send_signal(sender, id, path, signal)?;
+                }
                 sync_lost = false;
             }
             continue;
@@ -394,17 +399,13 @@ fn observe_device(
             sync_lost = true;
             continue;
         }
-        if event.event_type != EV_KEY || event.code != key_code {
+        if event.event_type != EV_KEY {
             continue;
         }
 
-        let signal = match event.value {
-            0 => DeviceSignal::Released,
-            1 => DeviceSignal::Pressed,
-            2 => DeviceSignal::Repeat,
-            _ => continue,
-        };
-        send_signal(sender, id, path, signal)?;
+        if let Some(signal) = chord.apply(event.code, event.value) {
+            send_signal(sender, id, path, signal)?;
+        }
     }
 
     Ok(())
@@ -451,7 +452,7 @@ fn read_event(reader: &mut impl Read) -> io::Result<Option<InputEvent>> {
     Ok(Some(unsafe { event.assume_init() }))
 }
 
-fn key_is_pressed(device: &File, key_code: u16) -> io::Result<bool> {
+fn pressed_chord_keys(device: &File) -> io::Result<Vec<u16>> {
     let mut bitmap = vec![0_u8; usize::from(KEY_MAX / 8 + 1)];
     // SAFETY: EVIOCGKEY writes at most the encoded bitmap length to this live
     // allocation, and the file descriptor remains open during the call.
@@ -465,7 +466,11 @@ fn key_is_pressed(device: &File, key_code: u16) -> io::Result<bool> {
     if result == -1 {
         return Err(io::Error::last_os_error());
     }
-    Ok(bit_is_set(&bitmap, key_code))
+    Ok(CHORD_KEYS
+        .iter()
+        .copied()
+        .filter(|key| bit_is_set(&bitmap, *key))
+        .collect())
 }
 
 fn handle_device_message(

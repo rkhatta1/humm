@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   ipcMain,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
@@ -12,6 +13,7 @@ import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 
 import { HUMM_IPC_CHANNELS } from './dictation-contract';
+import { ClipboardDelivery } from './main/clipboard-delivery';
 import {
   DictationSession,
   type DictationUpdate,
@@ -23,6 +25,7 @@ import {
 } from './main/security-policy';
 import { SarvamRealtimeTransport } from './main/sarvam-realtime-transport';
 import { ShortcutDaemonClient } from './main/shortcut-daemon-client';
+import { createSystemClipboardWriter } from './main/system-clipboard-writer';
 
 type SecurityPolicy = ReturnType<typeof createSecurityPolicy>;
 
@@ -33,6 +36,12 @@ let activeDictation:
 let activeShortcutClient: ShortcutDaemonClient | undefined;
 
 const SHORTCUT_SOCKET_PATH = '/run/humm-shortcutd.sock';
+const clipboardDelivery = new ClipboardDelivery(
+  createSystemClipboardWriter({
+    waylandDisplay: process.env.WAYLAND_DISPLAY,
+    electronWriteText: (text) => clipboard.writeText(text),
+  }),
+);
 
 if (started) {
   app.quit();
@@ -125,6 +134,8 @@ const registerIpc = () => {
         if (!sender.isDestroyed()) {
           sender.send(HUMM_IPC_CHANNELS.dictationUpdate, update);
         }
+
+        void clipboardDelivery.accept(update);
 
         if (isTerminalUpdate(update)) activeDictation = undefined;
       },

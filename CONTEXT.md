@@ -1,6 +1,6 @@
 # Humm Dictation
 
-Humm turns a deliberate press-and-hold interaction into a live transcription while keeping captured speech ephemeral.
+Humm turns a deliberate press-and-hold interaction into a live transcription. Captured audio and in-app speech state remain ephemeral; a successful Final Transcript is delivered through the system clipboard.
 
 ## Language
 
@@ -19,6 +19,10 @@ _Avoid_: Draft, live text
 **Final Transcript**:
 The authoritative text that completes a successful Dictation and replaces its Partial Transcript. It preserves every provider-finalized utterance in order; Indic-language speech is returned in Romanized Latin script, matching common typed usage.
 _Avoid_: Result, completed text
+
+**Clipboard Delivery**:
+The one-time copy of a successful Final Transcript to the operating system's normal clipboard. Partial Transcripts, No Speech, and failed Dictations never replace existing clipboard content. Clipboard content lives outside Humm and remains available to other applications until the desktop or another application replaces it.
+_Avoid_: History, automatic insertion, primary selection
 
 **No Speech**:
 A non-error Dictation outcome indicating that no usable speech was captured before release.

@@ -1,3 +1,3 @@
 # Install as /etc/humm/shortcutd.conf, owned by root with mode 0640.
-KEY=KEY_LEFTCTRL
+SHORTCUT=CTRL+SHIFT+SPACE
 ALLOWED_UID=REPLACE_WITH_DESKTOP_UID

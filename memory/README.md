@@ -53,3 +53,11 @@
 - Packaging inputs are under `packaging/linux/`. Canonical implementation note: `docs/codebase/wayland-shortcut-daemon.md`.
 - Live acceptance later passed on GNOME 46 Wayland: unfocused physical Left Ctrl controlled a complete mixed English/Hinglish Dictation. First audio was 44.4 ms and Final Transcript arrived 419.5 ms after release. Forced idle daemon kill/restart/reconnect and clean daemon exit after Electron disconnect also passed.
 - The reviewed daemon binary, static identities, root-owned config, and systemd units were installed locally; `humm-shortcutd.socket` remains enabled. The desktop user joined only `humm`, never `input`. Pressed device-loss/daemon-loss resilience remains a separate acceptance check.
+
+## 2026-08-31 — Clipboard Delivery and shortcut chord
+
+- `src/main/clipboard-delivery.ts` accepts authoritative Dictation updates and copies each non-empty successful Final Transcript at most once. Partial Transcripts, No Speech, and failures never replace clipboard content; write failures do not disrupt Dictation state.
+- GNOME Wayland rejects Electron's normal clipboard ownership while Humm is unfocused: Electron reads its own write back, but independent `wl-paste` sees the prior clipboard. `src/main/system-clipboard-writer.ts` therefore sends transcript text only through stdin to `/usr/bin/wl-copy` on Wayland and retains Electron elsewhere.
+- The evdev daemon trigger is now Ctrl+Shift+Space. Either Ctrl and either Shift are accepted, but the full chord must occur on one keyboard. The socket protocol and privilege boundary remain unchanged.
+- Live acceptance passed with Humm unfocused: the chord completed Dictation and its Final Transcript pasted into another application. The installed daemon/config were updated; the socket remains enabled.
+- Follow-up observation: speech begun immediately on chord press can lose roughly the first 0.5–1 second. Measure press → capture/provider readiness before choosing between a readiness indicator, pre-roll, or a capture-start root fix.

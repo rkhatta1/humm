@@ -5,6 +5,7 @@
 
 Current implementation notes:
 
+- `codebase/clipboard-delivery.md`
 - `codebase/first-dictation-slice.md`
 - `codebase/wayland-shortcut-daemon.md`
 - `codebase/wayland-shortcut-daemon-research.md`

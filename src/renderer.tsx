@@ -247,7 +247,7 @@ const Humm = () => {
           {checking
             ? 'Humm is verifying its local configuration.'
             : available
-              ? 'Hold the control, then release to finalize the same Dictation.'
+              ? 'Hold Ctrl+Shift+Space anywhere, or hold the button here.'
               : readinessState.status === 'unavailable'
                 ? 'Humm could not verify its readiness. Restart and try again.'
                 : 'Add the local Sarvam subscription key, then restart Humm.'}
