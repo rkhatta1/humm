@@ -36,6 +36,25 @@ const hummBridge: HummBridge = Object.freeze({
       );
     };
   },
+  onGlobalShortcut: (listener) => {
+    const handleTransition = (
+      _event: IpcRendererEvent,
+      transition: unknown,
+    ) => {
+      if (transition === 'pressed' || transition === 'released') {
+        listener(transition);
+      }
+    };
+
+    ipcRenderer.on(HUMM_IPC_CHANNELS.globalShortcut, handleTransition);
+
+    return () => {
+      ipcRenderer.removeListener(
+        HUMM_IPC_CHANNELS.globalShortcut,
+        handleTransition,
+      );
+    };
+  },
 });
 
 contextBridge.exposeInMainWorld('humm', hummBridge);

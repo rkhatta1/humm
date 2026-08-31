@@ -93,6 +93,9 @@ dist/
 # Electron-Forge
 out/
 
+# Rust
+/native/shortcut-daemon/target/
+
 # Local research cache
 .firecrawl/
 

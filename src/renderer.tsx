@@ -24,7 +24,8 @@ type ReadinessState =
 
 type HoldInput =
   | { source: 'pointer'; pointerId: number }
-  | { source: 'keyboard'; key: ' ' | 'Enter' };
+  | { source: 'keyboard'; key: ' ' | 'Enter' }
+  | { source: 'global' };
 
 type ActiveHold = HoldInput & { dictationId: string };
 
@@ -162,6 +163,19 @@ const Humm = () => {
       .stopDictation({ dictationId: hold.dictationId })
       .catch(() => showFailure(hold.dictationId, 'startup'));
   }, [showFailure, stopCapture]);
+
+  useEffect(
+    () =>
+      window.humm.onGlobalShortcut((transition) => {
+        if (transition === 'pressed') {
+          beginHold({ source: 'global' });
+          return;
+        }
+
+        if (activeHold.current?.source === 'global') endHold();
+      }),
+    [beginHold, endHold],
+  );
 
   useEffect(() => {
     const handlePageHide = () => stopCapture();

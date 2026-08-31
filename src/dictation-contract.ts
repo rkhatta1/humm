@@ -5,7 +5,10 @@ export const HUMM_IPC_CHANNELS = {
   failDictation: 'humm:fail-dictation',
   dictationAudio: 'humm:dictation-audio',
   dictationUpdate: 'humm:dictation-update',
+  globalShortcut: 'humm:global-shortcut',
 } as const;
+
+export type ShortcutTransition = 'pressed' | 'released';
 
 export type DictationReadiness =
   | { dictation: { available: true } }
@@ -66,5 +69,8 @@ export type HummBridge = {
   sendAudio: (audio: DictationAudio) => void;
   onDictationUpdate: (
     listener: (update: DictationUpdate) => void,
+  ) => () => void;
+  onGlobalShortcut: (
+    listener: (transition: ShortcutTransition) => void,
   ) => () => void;
 };

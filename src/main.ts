@@ -22,6 +22,7 @@ import {
   type RendererContext,
 } from './main/security-policy';
 import { SarvamRealtimeTransport } from './main/sarvam-realtime-transport';
+import { ShortcutDaemonClient } from './main/shortcut-daemon-client';
 
 type SecurityPolicy = ReturnType<typeof createSecurityPolicy>;
 
@@ -29,6 +30,9 @@ let activeSecurityPolicy: SecurityPolicy | undefined;
 let activeDictation:
   | { session: DictationSession; sender: WebContents }
   | undefined;
+let activeShortcutClient: ShortcutDaemonClient | undefined;
+
+const SHORTCUT_SOCKET_PATH = '/run/humm-shortcutd.sock';
 
 if (started) {
   app.quit();
@@ -296,12 +300,29 @@ const createWindow = async () => {
 
   mainWindow.on('closed', () => {
     disposeActiveDictation();
+    activeShortcutClient?.dispose();
+    activeShortcutClient = undefined;
     if (activeSecurityPolicy === securityPolicy) {
       activeSecurityPolicy = undefined;
     }
   });
 
   await mainWindow.loadURL(trustedRendererUrl);
+
+  const shortcutClient = new ShortcutDaemonClient({
+    socketPath: SHORTCUT_SOCKET_PATH,
+    onTransition: (transition) => {
+      if (!mainWindow.webContents.isDestroyed()) {
+        mainWindow.webContents.send(
+          HUMM_IPC_CHANNELS.globalShortcut,
+          transition,
+        );
+      }
+    },
+  });
+  activeShortcutClient?.dispose();
+  activeShortcutClient = shortcutClient;
+  shortcutClient.start();
 };
 
 app.whenReady().then(() => {
@@ -317,6 +338,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  activeShortcutClient?.dispose();
+  activeShortcutClient = undefined;
   disposeActiveDictation();
 });
 

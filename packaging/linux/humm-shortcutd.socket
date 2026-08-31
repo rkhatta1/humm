@@ -1,0 +1,14 @@
+[Unit]
+Description=Humm global shortcut socket
+
+[Socket]
+ListenStream=/run/humm-shortcutd.sock
+SocketUser=root
+SocketGroup=humm
+SocketMode=0660
+Accept=no
+Service=humm-shortcutd.service
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

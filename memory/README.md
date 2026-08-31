@@ -37,3 +37,19 @@
 - `DictationSession.acceptAudio` owns ordered delivery, a five-second/160,000-byte startup cap, in-order draining, first-audio timing, release latching, startup timeout cleanup, and non-error No Speech when release has no PCM.
 - `SimulatedProviderTransport` remains only as the provider-side ticket 03 demo seam and now reacts to received PCM. Ticket 04 should replace it at `DictationProviderTransport`; capture, IPC, and PCM conversion should remain provider-agnostic.
 - Ticket 03 verification: 20 tests, typecheck, lint, Node 24 package, packaged-content check, and packaged Electron fake-microphone checks for live/ended tracks, pointer drift, blur, release, first-audio, and forced capture failure all pass.
+
+## 2026-08-31 — Wayland global hold feasibility
+
+- GNOME 46's installed portal backend does not expose `org.freedesktop.portal.GlobalShortcuts`; Electron cannot supply Humm's global hold/release lifecycle here.
+- A dependency-free Rust evdev observer in `.scratch/wayland-global-shortcut-prototype/` was verified on Wayland: Left Ctrl (`KEY_LEFTCTRL`, code 29) produced reliable ordered press/release pairs from `/dev/input/event3`.
+- Direct evdev access currently requires root because keyboard devices are `root:input` mode `0660` and the user is not in the `input` group. Production work must explicitly minimize and document this privileged keyboard-access surface.
+
+## 2026-08-31 — Wayland shortcut daemon slice
+
+- `native/shortcut-daemon/` is a dependency-free Rust, systemd socket-activated evdev daemon. It runs as static `humm-shortcutd`; only that identity joins `input`.
+- `/run/humm-shortcutd.sock` is `root:humm` mode `0660`; `SO_PEERCRED` also checks the root-configured desktop UID. The protocol is read-only version/epoch/sequence/state snapshots with one-second heartbeats.
+- `src/main/shortcut-daemon-client.ts` validates the stream and synthesizes release on EOF, malformed/gapped data, or a three-second heartbeat timeout. Main → preload → renderer carries only `pressed | released` and reuses the existing Dictation hold lifecycle.
+- The daemon checks processed udev keyboard classification plus evdev capabilities, polls hotplug once per second, ignores repeats, reconciles `SYN_DROPPED` with `EVIOCGKEY`, and releases state on device loss.
+- Packaging inputs are under `packaging/linux/`. Canonical implementation note: `docs/codebase/wayland-shortcut-daemon.md`.
+- Live acceptance later passed on GNOME 46 Wayland: unfocused physical Left Ctrl controlled a complete mixed English/Hinglish Dictation. First audio was 44.4 ms and Final Transcript arrived 419.5 ms after release. Forced idle daemon kill/restart/reconnect and clean daemon exit after Electron disconnect also passed.
+- The reviewed daemon binary, static identities, root-owned config, and systemd units were installed locally; `humm-shortcutd.socket` remains enabled. The desktop user joined only `humm`, never `input`. Pressed device-loss/daemon-loss resilience remains a separate acceptance check.
