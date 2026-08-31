@@ -10,6 +10,10 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
+    extraResource: [
+      'src/main/wayland-portal-paste-helper.js',
+      'src/main/portal-paste-chord.js',
+    ],
   },
   rebuildConfig: {},
   makers: [

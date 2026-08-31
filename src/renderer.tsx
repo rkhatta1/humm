@@ -28,6 +28,13 @@ type HoldInput =
   | { source: 'global' };
 
 type ActiveHold = HoldInput & { dictationId: string };
+type AutoPasteState =
+  | 'disabled'
+  | 'enabling'
+  | 'ready'
+  | 'unavailable';
+
+const AUTO_PASTE_STORAGE_KEY = 'humm:auto-paste';
 
 const isTerminal = (state: DictationState) =>
   state === 'completed' || state === 'failed';
@@ -37,6 +44,8 @@ const Humm = () => {
     status: 'checking',
   });
   const [dictation, setDictation] = useState<DictationUpdate>();
+  const [autoPasteState, setAutoPasteState] =
+    useState<AutoPasteState>('disabled');
   const activeHold = useRef<ActiveHold | undefined>(undefined);
   const activeCapture = useRef<
     { dictationId: string; capture: MicrophoneCapture } | undefined
@@ -66,6 +75,44 @@ const Humm = () => {
       active = false;
     };
   }, []);
+
+  const setAutoPaste = useCallback(async (enabled: boolean) => {
+    if (!enabled) {
+      setAutoPasteState('disabled');
+      try {
+        localStorage.removeItem(AUTO_PASTE_STORAGE_KEY);
+      } catch {
+        // Preference persistence is best-effort.
+      }
+      await window.humm.setAutoPasteEnabled(false).catch(() => undefined);
+      return;
+    }
+
+    setAutoPasteState('enabling');
+    const status = await window.humm
+      .setAutoPasteEnabled(true)
+      .catch(() => 'unavailable' as const);
+    setAutoPasteState(status === 'ready' ? 'ready' : 'unavailable');
+    try {
+      if (status === 'ready') {
+        localStorage.setItem(AUTO_PASTE_STORAGE_KEY, 'enabled');
+      } else {
+        localStorage.removeItem(AUTO_PASTE_STORAGE_KEY);
+      }
+    } catch {
+      // Preference persistence is best-effort.
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(AUTO_PASTE_STORAGE_KEY) === 'enabled') {
+        void setAutoPaste(true);
+      }
+    } catch {
+      // Automatic paste remains disabled when storage is unavailable.
+    }
+  }, [setAutoPaste]);
 
   useEffect(
     () =>
@@ -267,6 +314,32 @@ const Humm = () => {
         >
           {lifecycle === 'finalizing' ? 'Finalizing…' : 'Hold to dictate'}
         </button>
+
+        <label className="mt-4 flex items-start gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/50 px-4 py-3">
+          <input
+            checked={
+              autoPasteState === 'ready' || autoPasteState === 'enabling'
+            }
+            className="mt-1 size-4 accent-emerald-400"
+            disabled={autoPasteState === 'enabling'}
+            onChange={(event) => {
+              void setAutoPaste(event.currentTarget.checked);
+            }}
+            type="checkbox"
+          />
+          <span>
+            <span className="block text-sm font-medium text-zinc-200">
+              Paste Final Transcripts automatically
+            </span>
+            <span className="mt-1 block text-xs leading-5 text-zinc-500">
+              {autoPasteState === 'enabling'
+                ? 'Waiting for desktop keyboard permission…'
+                : autoPasteState === 'unavailable'
+                  ? 'Automatic paste is unavailable. Clipboard Delivery still works.'
+                  : 'Humm copies first, then pastes into the focused application.'}
+            </span>
+          </span>
+        </label>
 
         <div aria-live="polite" className="mt-8 space-y-5">
           <div>

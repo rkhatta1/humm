@@ -198,7 +198,7 @@ fn run(config: Config) -> io::Result<()> {
         }
 
         if Instant::now() >= next_heartbeat {
-            if !server.send_state(shortcut.is_pressed()) {
+            if !server.send_state(shortcut.phase()) {
                 return Ok(());
             }
             next_heartbeat = Instant::now() + HEARTBEAT_INTERVAL;
@@ -234,11 +234,12 @@ fn reconcile_devices(
         .collect::<Vec<_>>();
 
     for path in removed {
-        if let Some(id) = active_devices.remove(&path)
-            && let Some(transition) = shortcut.apply(id, DeviceSignal::Lost)
-            && !server.send_state(transition.is_pressed())
-        {
-            return Ok(());
+        if let Some(id) = active_devices.remove(&path) {
+            for transition in shortcut.apply(id, DeviceSignal::Lost) {
+                if !server.send_state(transition) {
+                    return Ok(());
+                }
+            }
         }
     }
 
@@ -253,11 +254,12 @@ fn reconcile_devices(
         let id = *next_device_id;
         *next_device_id = next_device_id.wrapping_add(1);
         active_devices.insert(path.clone(), id);
-        if chord.is_pressed()
-            && let Some(transition) = shortcut.apply(id, DeviceSignal::Pressed)
-            && !server.send_state(transition.is_pressed())
-        {
-            return Ok(());
+        if chord.is_pressed() {
+            for transition in shortcut.apply(id, DeviceSignal::Pressed) {
+                if !server.send_state(transition) {
+                    return Ok(());
+                }
+            }
         }
         spawn_device_reader(device, path, id, chord, sender.clone());
     }
@@ -388,7 +390,7 @@ fn observe_device(
     while let Some(event) = read_event(device)? {
         if sync_lost {
             if event.event_type == EV_SYN && event.code == SYN_REPORT {
-                if let Some(signal) = chord.replace_pressed_keys(pressed_chord_keys(device)?) {
+                for signal in chord.replace_pressed_keys(pressed_chord_keys(device)?) {
                     send_signal(sender, id, path, signal)?;
                 }
                 sync_lost = false;
@@ -403,7 +405,7 @@ fn observe_device(
             continue;
         }
 
-        if let Some(signal) = chord.apply(event.code, event.value) {
+        for signal in chord.apply(event.code, event.value) {
             send_signal(sender, id, path, signal)?;
         }
     }
@@ -489,11 +491,13 @@ fn handle_device_message(
     if matches!(signal, DeviceSignal::Lost) {
         active_devices.remove(&path);
     }
-    let transition = shortcut.apply(id, signal);
+    let transitions = shortcut.apply(id, signal);
     if let Some(error) = failure {
         eprintln!("humm-shortcutd: {}: {error}", path.display());
     }
-    transition.is_none_or(|transition| server.send_state(transition.is_pressed()))
+    transitions
+        .into_iter()
+        .all(|transition| server.send_state(transition))
 }
 
 const IOC_NRBITS: u32 = 8;

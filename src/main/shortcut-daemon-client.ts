@@ -1,6 +1,6 @@
 import { createConnection, type Socket } from 'node:net';
 
-export type ShortcutTransition = 'pressed' | 'released';
+export type ShortcutTransition = 'pressed' | 'released' | 'cleared';
 
 type ShortcutDaemonClientOptions = {
   socketPath: string;
@@ -13,7 +13,7 @@ const DEFAULT_HEARTBEAT_TIMEOUT_MS = 3_000;
 const DEFAULT_RECONNECT_DELAY_MS = 500;
 const MAX_FRAME_BYTES = 128;
 const FRAME_PATTERN =
-  /^1 ([0-9a-f]+-[0-9a-f]+) (0|[1-9][0-9]*) (pressed|released)$/;
+  /^2 ([0-9a-f]+-[0-9a-f]+) (0|[1-9][0-9]*) (pressed|released|cleared)$/;
 
 export class ShortcutDaemonClient {
   private readonly options: ShortcutDaemonClientOptions;
@@ -22,7 +22,7 @@ export class ShortcutDaemonClient {
   private buffer = '';
   private epoch: string | undefined;
   private expectedSequence = 0n;
-  private state: ShortcutTransition = 'released';
+  private state: ShortcutTransition = 'cleared';
   private started = false;
   private disposed = false;
 
@@ -45,7 +45,7 @@ export class ShortcutDaemonClient {
     this.retryTimer = undefined;
     this.socket?.destroy();
     this.socket = undefined;
-    this.reconcileReleased();
+    this.reconcileCleared();
   }
 
   private connect() {
@@ -71,7 +71,7 @@ export class ShortcutDaemonClient {
       if (this.socket !== socket) return;
 
       this.socket = undefined;
-      this.reconcileReleased();
+      this.reconcileCleared();
       this.scheduleReconnect();
     });
   }
@@ -103,7 +103,9 @@ export class ShortcutDaemonClient {
     const epoch = match[1];
     const rawSequence = match[2];
     const state = match[3];
-    if (state !== 'pressed' && state !== 'released') return false;
+    if (state !== 'pressed' && state !== 'released' && state !== 'cleared') {
+      return false;
+    }
     const sequence = BigInt(rawSequence);
     if (
       (this.epoch !== undefined && epoch !== this.epoch) ||
@@ -121,11 +123,14 @@ export class ShortcutDaemonClient {
     return true;
   }
 
-  private reconcileReleased() {
-    if (this.state !== 'pressed') return;
-
-    this.state = 'released';
-    this.options.onTransition('released');
+  private reconcileCleared() {
+    if (this.state === 'pressed') {
+      this.options.onTransition('released');
+    }
+    if (this.state !== 'cleared') {
+      this.state = 'cleared';
+      this.options.onTransition('cleared');
+    }
   }
 
   private scheduleReconnect() {

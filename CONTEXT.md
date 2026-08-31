@@ -24,6 +24,10 @@ _Avoid_: Result, completed text
 The one-time copy of a successful Final Transcript to the operating system's normal clipboard. Partial Transcripts, No Speech, and failed Dictations never replace existing clipboard content. Clipboard content lives outside Humm and remains available to other applications until the desktop or another application replaces it.
 _Avoid_: History, automatic insertion, primary selection
 
+**Automatic Paste**:
+An optional follow-up to successful Clipboard Delivery that asks the desktop to paste the Final Transcript into the currently focused application. It never replaces Clipboard Delivery: unavailable permission, unsupported targets, and paste failures leave the copied transcript available for manual paste.
+_Avoid_: Typing simulation, guaranteed insertion, transcript delivery
+
 **No Speech**:
 A non-error Dictation outcome indicating that no usable speech was captured before release.
 _Avoid_: Empty transcript, failed Dictation

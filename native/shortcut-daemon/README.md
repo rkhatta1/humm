@@ -35,13 +35,16 @@ static `humm-shortcutd` identity receives that supplementary group.
 Each newline-delimited frame is an authoritative snapshot:
 
 ```text
-1 <daemon-epoch> <monotonic-sequence> <pressed|released>
+2 <daemon-epoch> <monotonic-sequence> <pressed|released|cleared>
 ```
 
-The daemon sends at least one frame per second. It aggregates the completed
-chord across eligible udev-classified keyboards, ignores repeats, reconciles
-`SYN_DROPPED`, and emits release when a pressed device disappears. It exits
-after its authenticated client disconnects, closing every evdev descriptor.
+The daemon sends at least one frame per second. `released` ends Dictation as
+soon as the chord breaks; `cleared` follows only after every participating Ctrl,
+Shift, and Space key is up. It aggregates eligible udev-classified keyboards,
+ignores repeats, reconciles `SYN_DROPPED`, and emits both states when a pressed
+device disappears. It exits after its authenticated client disconnects,
+closing every evdev descriptor.
 
 The client must synthesize release on EOF, malformed data, epoch/sequence
-discontinuity, or a three-second heartbeat timeout.
+discontinuity, or a three-second heartbeat timeout. Failure reconciliation
+emits both `released` and `cleared` so downstream actions cannot remain blocked.

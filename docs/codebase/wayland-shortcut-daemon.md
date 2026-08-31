@@ -33,8 +33,9 @@ Electron main process.
   read-only Unix stream of authoritative shortcut-state frames. It never
   accepts commands and never emits device paths or non-shortcut events.
 - `src/main/shortcut-daemon-client.ts` is the Electron adapter. Its interface is
-  one `pressed | released` callback. It owns framing, validation, heartbeats,
-  retries, and fail-safe release.
+  one `pressed | released | cleared` callback. It owns framing, validation,
+  heartbeats, retries, and fail-safe release/clear reconciliation. Only press
+  and release cross preload into the renderer; clear gates Automatic Paste.
 - `src/preload.ts` exposes only the transition callback, without raw Electron
   event objects. Renderer sandboxing, context isolation, and disabled Node
   integration remain unchanged.
@@ -74,14 +75,17 @@ read-only client.
 Every newline-delimited frame is an authoritative snapshot:
 
 ```text
-1 <daemon-epoch> <monotonic-sequence> <pressed|released>
+2 <daemon-epoch> <monotonic-sequence> <pressed|released|cleared>
 ```
 
-A frame is sent at least once per second. The Electron adapter accepts only the
-exact version/epoch/sequence/state grammar and suppresses duplicate state
-heartbeats. EOF, input sent by a client, malformed or oversized frames,
-sequence/epoch discontinuity, or three seconds without data closes the stream
-and synchronously reconciles local state to `released` before retrying.
+A frame is sent at least once per second. `released` ends Dictation immediately
+when the chord breaks. `cleared` follows only after every participating Ctrl,
+Shift, and Space key is up, preventing synthetic input from inheriting physical
+modifiers. The Electron adapter accepts only the exact version/epoch/sequence/
+state grammar and suppresses duplicate heartbeats. EOF, input sent by a client,
+malformed or oversized frames, sequence/epoch discontinuity, or three seconds
+without data closes the stream and synchronously reconciles local state through
+`released` to `cleared` before retrying.
 
 ## Configuration and installation
 
@@ -104,10 +108,10 @@ The security rationale and primary sources are in
 
 ## Verification boundary
 
-Automated tests prove aggregate edge suppression, device-loss release, private
-socket delivery/reconnection, ordered protocol parsing, and heartbeat-release
-behavior. Typecheck, lint, Rust warnings, and Electron packaging verify the
-static integration.
+Automated tests prove aggregate edge suppression, device-loss release/clear,
+private socket delivery/reconnection, ordered protocol parsing, heartbeat
+reconciliation, and the Automatic Paste clear gate. Typecheck, lint, Rust
+warnings, and Electron packaging verify the static integration.
 
 Completed live:
 

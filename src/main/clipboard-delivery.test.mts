@@ -41,6 +41,50 @@ describe('Clipboard Delivery', () => {
     assert.deepEqual(writes, ['Exact Final Transcript']);
   });
 
+  it('pastes once only after a successful Clipboard Delivery', async () => {
+    const events: string[] = [];
+    const delivery = new ClipboardDelivery(
+      async () => {
+        events.push('copied');
+      },
+      async () => {
+        events.push('pasted');
+      },
+    );
+    const completed = update('auto-paste', 'completed', {
+      finalTranscript: 'Delivered Final Transcript',
+    });
+
+    assert.equal(
+      await delivery.accept(completed, { autoPaste: true }),
+      'pasted',
+    );
+    assert.equal(
+      await delivery.accept(completed, { autoPaste: true }),
+      'ignored',
+    );
+    assert.deepEqual(events, ['copied', 'pasted']);
+  });
+
+  it('keeps a successful Clipboard Delivery when automatic paste fails', async () => {
+    const delivery = new ClipboardDelivery(
+      async () => undefined,
+      async () => {
+        throw new Error('paste unavailable');
+      },
+    );
+
+    assert.equal(
+      await delivery.accept(
+        update('paste-failure', 'completed', {
+          finalTranscript: 'Still copied',
+        }),
+        { autoPaste: true },
+      ),
+      'copied',
+    );
+  });
+
   it('isolates a clipboard failure and still delivers the next Final Transcript', async () => {
     const attempts: string[] = [];
     let shouldFail = true;

@@ -19,6 +19,8 @@ const hummBridge: HummBridge = Object.freeze({
     ipcRenderer.invoke(HUMM_IPC_CHANNELS.stopDictation, command),
   failDictation: (failure) =>
     ipcRenderer.invoke(HUMM_IPC_CHANNELS.failDictation, failure),
+  setAutoPasteEnabled: (enabled) =>
+    ipcRenderer.invoke(HUMM_IPC_CHANNELS.setAutoPaste, enabled),
   sendAudio: (audio) =>
     ipcRenderer.send(HUMM_IPC_CHANNELS.dictationAudio, audio),
   onDictationUpdate: (listener) => {

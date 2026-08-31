@@ -61,3 +61,11 @@
 - The evdev daemon trigger is now Ctrl+Shift+Space. Either Ctrl and either Shift are accepted, but the full chord must occur on one keyboard. The socket protocol and privilege boundary remain unchanged.
 - Live acceptance passed with Humm unfocused: the chord completed Dictation and its Final Transcript pasted into another application. The installed daemon/config were updated; the socket remains enabled.
 - Follow-up observation: speech begun immediately on chord press can lose roughly the first 0.5–1 second. Measure press → capture/provider readiness before choosing between a readiness indicator, pre-roll, or a capture-start root fix.
+
+## 2026-08-31 — Automatic Paste
+
+- Automatic Paste is an opt-in follow-up to Clipboard Delivery. `src/main/wayland-portal-paste.ts` owns a GJS `org.freedesktop.portal.RemoteDesktop` helper; only content-free commands cross its pipe, and paste failure preserves the copied transcript.
+- The helper uses physical Linux `KEY_LEFTSHIFT`/`KEY_INSERT` codes (42/110). Logical `Ctrl+V` keysyms can report portal success without producing a compatible paste; Mutter translates keysyms asynchronously through the active keymap. Target bindings still differ: the installed Ghostty maps Shift+Insert to primary selection and Ctrl+Shift+V to the normal clipboard.
+- The desktop user must start a fresh login session after joining `humm`. Launching Electron through `sg humm` makes descendants non-dumpable, causing the portal to reject them with `Unable to open /proc/<pid>/root`. A normal launch after group refresh supports both shortcut-daemon access and portal input.
+- Automated verification covers copy-before-paste ordering, fallback behavior, helper lifecycle, keycode order/release, lint, type-check, 37 tests, and Node 24 packaging. Manual live acceptance of the final target insertion remains pending.
+- Failed live insertion was traced to paste firing after Space broke the Dictation chord but before physical Ctrl/Shift were released. Protocol v2 adds `cleared`; Dictation still ends on `released`, while `ShortcutClearGate` delays only portal paste until every participating chord key is up. Device/client loss reconciles through clear.

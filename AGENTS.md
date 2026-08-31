@@ -5,6 +5,9 @@ Package manager of choice: `pnpm`
 - this file is NOT to be edited unless specifically prompted by the user to do so.
 - when responding to me, be extremely concise and sacrifice grammar for the sake of concision.
 - when the user demands a handoff doc, save it in this repo's `.handoff` directory. If it doesn't exist, create one.
+- Prohibit over-engineering. Planning can be aggressive, but execution must be lightweight.
+- Designs that cannot prove necessity are not done by default.
+- Tests that cannot prove necessity are not added by default.
 
 ## Code Architecture Best Practices
 
@@ -17,7 +20,38 @@ Package manager of choice: `pnpm`
   - if your TS code looks like a python dev wrote it, it is bad TS code.
   - write typescript in ways that Matt Pocock and Theo would be proud of.
 
-### A note about TESTS: tests are good! having said that, endless smoke tests, regression tests, etc. are wasteful. write less tests, but good tests that do not leave you in doubt about the integrity of the changes you made. when UI testing - reach for the in-app browser first. there is a high chance that the user is using the codex desktop app. if the in-app browser is missing, settle for the `agent-browser` cli or just instruct the user on what/how to test, unless they specifically mentioned that they're gonna be AFK.
+## Failure Modes
+1. Failing to truly understand the intent and only fixing surface issues.
+2. When a clean root-cause fix could have been done once, instead piling on historical patches, compatibility layers, dual tracks, duplicates, and branches to bloat the code.
+3. Over-designing for rare cases, increasing daily maintenance costs.
+4. Wrong judgment basis: even if reasoning is complete, the conclusion is wrong.
+5. Instead of directly reading the code to locate the issue, substituting with search or guesswork.
+6. Using "add tests" as an excuse to keep adding abstraction, expanding scope, and making things seem complete.
+
+## Testing
+Tests only serve to verify the current changes.
+Tests are not responsible for filling historical coverage gaps or designing future test systems.
+
+1. Prioritize running existing tests related to this change.
+2. If existing tests can prove the change is correct, do not add new tests.
+3. Only add new tests in the following two cases:
+   - This change modified behavior, but existing tests don't cover it
+   - User explicitly requires adding tests
+4. New tests cover at most 1 main path of the actual change this time, and if necessary, add 1 key failure path.
+5. Prohibit expanding test scope for completeness.
+6. Prohibit using the opportunity to fill tests for unrelated modules.
+7. Prohibit introducing new test frameworks, tools, or infrastructure.
+8. Prohibit writing large snapshots, parameterized matrices, or end-to-end suites.
+9. Prohibit writing tests for boundaries not required by the current needs.
+10. Prohibit modifying tests first and then forcing product behavior to become more complex.
+11. Prohibit using green tests as a reason to continue adding abstraction.
+
+Before adding any test, must be able to answer:
+- Which accepted requirement is this test verifying
+- If removed, can existing tests no longer detect this regression
+- Is it more complex than the implementation itself
+
+If test code is longer or more convoluted than the implementation code, default to considering it over-engineering; delete the test or shrink the implementation.
 
 ## Codebase Knowledge Graph
 

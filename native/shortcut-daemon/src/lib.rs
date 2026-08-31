@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub enum DeviceSignal {
     Pressed,
     Released,
+    Cleared,
     Repeat,
     Lost,
 }
@@ -31,16 +32,20 @@ pub const CHORD_KEYS: [u16; 5] = [
 #[derive(Default)]
 pub struct ChordState {
     pressed_keys: HashSet<u16>,
+    awaiting_clear: bool,
 }
 
 impl ChordState {
     pub fn from_pressed_keys(keys: impl IntoIterator<Item = u16>) -> Self {
-        Self {
+        let mut state = Self {
             pressed_keys: keys
                 .into_iter()
                 .filter(|key| CHORD_KEYS.contains(key))
                 .collect(),
-        }
+            awaiting_clear: false,
+        };
+        state.awaiting_clear = state.is_pressed();
+        state
     }
 
     pub fn is_pressed(&self) -> bool {
@@ -51,9 +56,9 @@ impl ChordState {
             && self.pressed_keys.contains(&SPACE_KEY)
     }
 
-    pub fn apply(&mut self, key_code: u16, value: i32) -> Option<DeviceSignal> {
+    pub fn apply(&mut self, key_code: u16, value: i32) -> Vec<DeviceSignal> {
         if !CHORD_KEYS.contains(&key_code) || value == 2 {
-            return None;
+            return Vec::new();
         }
 
         let was_pressed = self.is_pressed();
@@ -64,29 +69,43 @@ impl ChordState {
             1 => {
                 self.pressed_keys.insert(key_code);
             }
-            _ => return None,
+            _ => return Vec::new(),
         }
-        let is_pressed = self.is_pressed();
-
-        match (was_pressed, is_pressed) {
-            (false, true) => Some(DeviceSignal::Pressed),
-            (true, false) => Some(DeviceSignal::Released),
-            _ => None,
-        }
+        self.transitions_after_change(was_pressed)
     }
 
     pub fn replace_pressed_keys(
         &mut self,
         keys: impl IntoIterator<Item = u16>,
-    ) -> Option<DeviceSignal> {
+    ) -> Vec<DeviceSignal> {
         let was_pressed = self.is_pressed();
-        *self = Self::from_pressed_keys(keys);
+        self.pressed_keys = keys
+            .into_iter()
+            .filter(|key| CHORD_KEYS.contains(key))
+            .collect();
 
-        match (was_pressed, self.is_pressed()) {
-            (false, true) => Some(DeviceSignal::Pressed),
-            (true, false) => Some(DeviceSignal::Released),
-            _ => None,
+        self.transitions_after_change(was_pressed)
+    }
+
+    fn transitions_after_change(&mut self, was_pressed: bool) -> Vec<DeviceSignal> {
+        let is_pressed = self.is_pressed();
+        let mut signals = Vec::with_capacity(2);
+
+        match (was_pressed, is_pressed) {
+            (false, true) => {
+                self.awaiting_clear = true;
+                signals.push(DeviceSignal::Pressed);
+            }
+            (true, false) => signals.push(DeviceSignal::Released),
+            _ => {}
         }
+
+        if self.awaiting_clear && !is_pressed && self.pressed_keys.is_empty() {
+            self.awaiting_clear = false;
+            signals.push(DeviceSignal::Cleared);
+        }
+
+        signals
     }
 }
 
@@ -94,13 +113,15 @@ impl ChordState {
 pub enum ShortcutTransition {
     Pressed,
     Released,
+    Cleared,
 }
 
 impl ShortcutTransition {
-    pub fn is_pressed(self) -> bool {
+    fn protocol_state(self) -> &'static str {
         match self {
-            Self::Pressed => true,
-            Self::Released => false,
+            Self::Pressed => "pressed",
+            Self::Released => "released",
+            Self::Cleared => "cleared",
         }
     }
 }
@@ -115,6 +136,7 @@ pub enum PeerChange {
 #[derive(Default)]
 pub struct ShortcutState {
     pressed_devices: HashSet<u64>,
+    uncleared_devices: HashSet<u64>,
 }
 
 impl ShortcutState {
@@ -122,19 +144,53 @@ impl ShortcutState {
         !self.pressed_devices.is_empty()
     }
 
-    pub fn apply(&mut self, device_id: u64, signal: DeviceSignal) -> Option<ShortcutTransition> {
+    pub fn phase(&self) -> ShortcutTransition {
+        if !self.pressed_devices.is_empty() {
+            ShortcutTransition::Pressed
+        } else if self.uncleared_devices.is_empty() {
+            ShortcutTransition::Cleared
+        } else {
+            ShortcutTransition::Released
+        }
+    }
+
+    pub fn apply(&mut self, device_id: u64, signal: DeviceSignal) -> Vec<ShortcutTransition> {
+        let mut transitions = Vec::with_capacity(2);
         match signal {
             DeviceSignal::Pressed => {
                 let was_released = self.pressed_devices.is_empty();
                 let changed = self.pressed_devices.insert(device_id);
-                (changed && was_released).then_some(ShortcutTransition::Pressed)
+                self.uncleared_devices.insert(device_id);
+                if changed && was_released {
+                    transitions.push(ShortcutTransition::Pressed);
+                }
             }
-            DeviceSignal::Released | DeviceSignal::Lost => {
+            DeviceSignal::Released => {
                 let changed = self.pressed_devices.remove(&device_id);
-                (changed && self.pressed_devices.is_empty()).then_some(ShortcutTransition::Released)
+                if changed && self.pressed_devices.is_empty() {
+                    transitions.push(ShortcutTransition::Released);
+                }
             }
-            DeviceSignal::Repeat => None,
+            DeviceSignal::Cleared => {
+                self.pressed_devices.remove(&device_id);
+                let changed = self.uncleared_devices.remove(&device_id);
+                if changed && self.uncleared_devices.is_empty() {
+                    transitions.push(ShortcutTransition::Cleared);
+                }
+            }
+            DeviceSignal::Lost => {
+                let was_pressed = self.pressed_devices.remove(&device_id);
+                let was_uncleared = self.uncleared_devices.remove(&device_id);
+                if was_pressed && self.pressed_devices.is_empty() {
+                    transitions.push(ShortcutTransition::Released);
+                }
+                if was_uncleared && self.uncleared_devices.is_empty() {
+                    transitions.push(ShortcutTransition::Cleared);
+                }
+            }
+            DeviceSignal::Repeat => {}
         }
+        transitions
     }
 }
 
@@ -224,12 +280,16 @@ impl ShortcutServer {
         }
     }
 
-    pub fn send_state(&mut self, pressed: bool) -> bool {
+    pub fn send_state(&mut self, state: ShortcutTransition) -> bool {
         let Some(client) = self.client.as_mut() else {
             return false;
         };
-        let state = if pressed { "pressed" } else { "released" };
-        let frame = format!("1 {} {} {}\n", self.epoch, self.next_sequence, state,);
+        let frame = format!(
+            "2 {} {} {}\n",
+            self.epoch,
+            self.next_sequence,
+            state.protocol_state(),
+        );
 
         if client.write_all(frame.as_bytes()).is_err() {
             self.client = None;
@@ -359,23 +419,22 @@ mod tests {
     fn emits_edges_only_for_ctrl_shift_space_on_one_keyboard() {
         let mut chord = ChordState::default();
 
-        assert_eq!(chord.apply(29, 1), None);
-        assert_eq!(chord.apply(42, 1), None);
-        assert_eq!(chord.apply(57, 1), Some(DeviceSignal::Pressed));
-        assert_eq!(chord.apply(57, 2), None);
-        assert_eq!(chord.apply(29, 0), Some(DeviceSignal::Released));
-        assert_eq!(chord.apply(97, 1), Some(DeviceSignal::Pressed));
-        assert_eq!(chord.apply(54, 1), None);
-        assert_eq!(chord.apply(42, 0), None);
-        assert_eq!(chord.apply(57, 0), Some(DeviceSignal::Released));
+        assert_eq!(chord.apply(29, 1), []);
+        assert_eq!(chord.apply(42, 1), []);
+        assert_eq!(chord.apply(57, 1), [DeviceSignal::Pressed]);
+        assert_eq!(chord.apply(57, 2), []);
+        assert_eq!(chord.apply(57, 0), [DeviceSignal::Released]);
+        assert_eq!(chord.apply(29, 0), []);
+        assert_eq!(chord.apply(42, 0), [DeviceSignal::Cleared]);
         assert_eq!(
             chord.replace_pressed_keys([29, 42, 57]),
-            Some(DeviceSignal::Pressed),
+            [DeviceSignal::Pressed],
         );
         assert_eq!(
             chord.replace_pressed_keys([29, 42]),
-            Some(DeviceSignal::Released),
+            [DeviceSignal::Released],
         );
+        assert_eq!(chord.replace_pressed_keys([]), [DeviceSignal::Cleared]);
     }
 
     #[test]
@@ -384,16 +443,17 @@ mod tests {
 
         assert_eq!(
             state.apply(1, DeviceSignal::Pressed),
-            Some(ShortcutTransition::Pressed),
+            [ShortcutTransition::Pressed],
         );
-        assert_eq!(state.apply(1, DeviceSignal::Repeat), None);
-        assert_eq!(state.apply(1, DeviceSignal::Pressed), None);
-        assert_eq!(state.apply(2, DeviceSignal::Pressed), None);
-        assert_eq!(state.apply(1, DeviceSignal::Released), None);
+        assert_eq!(state.apply(1, DeviceSignal::Repeat), []);
+        assert_eq!(state.apply(1, DeviceSignal::Pressed), []);
+        assert_eq!(state.apply(2, DeviceSignal::Pressed), []);
+        assert_eq!(state.apply(1, DeviceSignal::Released), []);
+        assert_eq!(state.apply(1, DeviceSignal::Cleared), []);
         assert_eq!(
             state.apply(2, DeviceSignal::Lost),
-            Some(ShortcutTransition::Released),
+            [ShortcutTransition::Released, ShortcutTransition::Cleared],
         );
-        assert_eq!(state.apply(2, DeviceSignal::Released), None);
+        assert_eq!(state.apply(2, DeviceSignal::Released), []);
     }
 }

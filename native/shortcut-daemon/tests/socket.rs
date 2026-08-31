@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use humm_shortcutd::{PeerChange, ShortcutServer, current_uid};
+use humm_shortcutd::{PeerChange, ShortcutServer, ShortcutTransition, current_uid};
 
 #[test]
 fn authorized_peer_receives_transitions_over_a_private_socket() {
@@ -20,13 +20,13 @@ fn authorized_peer_receives_transitions_over_a_private_socket() {
         .unwrap();
 
     assert_eq!(server.poll_peer().unwrap(), PeerChange::Connected);
-    assert!(server.send_state(true));
+    assert!(server.send_state(ShortcutTransition::Pressed));
 
     let mut client = BufReader::new(client);
     let mut frame = String::new();
     client.read_line(&mut frame).unwrap();
     let fields = frame.split_whitespace().collect::<Vec<_>>();
-    assert_eq!(fields[0], "1");
+    assert_eq!(fields[0], "2");
     assert!(!fields[1].is_empty());
     assert_eq!(fields[2..], ["0", "pressed"]);
     assert_eq!(
@@ -41,11 +41,11 @@ fn authorized_peer_receives_transitions_over_a_private_socket() {
         .set_read_timeout(Some(Duration::from_secs(1)))
         .unwrap();
     assert_eq!(server.poll_peer().unwrap(), PeerChange::Connected);
-    assert!(server.send_state(false));
+    assert!(server.send_state(ShortcutTransition::Cleared));
 
     let mut replacement = BufReader::new(replacement);
     frame.clear();
     replacement.read_line(&mut frame).unwrap();
     let fields = frame.split_whitespace().collect::<Vec<_>>();
-    assert_eq!(fields[2..], ["1", "released"]);
+    assert_eq!(fields[2..], ["1", "cleared"]);
 }

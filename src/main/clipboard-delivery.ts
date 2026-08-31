@@ -1,19 +1,33 @@
 import type { DictationUpdate } from '../dictation-contract.ts';
 
-export type ClipboardDeliveryResult = 'copied' | 'ignored' | 'failed';
+export type ClipboardDeliveryResult =
+  | 'copied'
+  | 'pasted'
+  | 'ignored'
+  | 'failed';
 
 type ClipboardWriter = (text: string) => void | Promise<void>;
+type PasteCommand = () => void | Promise<void>;
+type ClipboardDeliveryOptions = { autoPaste?: boolean };
 
 export class ClipboardDelivery {
   private lastAttemptedDictationId?: string;
   private queue: Promise<void> = Promise.resolve();
+  private readonly paste: PasteCommand;
   private readonly writeText: ClipboardWriter;
 
-  constructor(writeText: ClipboardWriter) {
+  constructor(
+    writeText: ClipboardWriter,
+    paste: PasteCommand = () => undefined,
+  ) {
     this.writeText = writeText;
+    this.paste = paste;
   }
 
-  accept(update: DictationUpdate): Promise<ClipboardDeliveryResult> {
+  accept(
+    update: DictationUpdate,
+    options: ClipboardDeliveryOptions = {},
+  ): Promise<ClipboardDeliveryResult> {
     const transcript = update.finalTranscript;
 
     if (
@@ -26,11 +40,24 @@ export class ClipboardDelivery {
     }
 
     this.lastAttemptedDictationId = update.dictationId;
-    const write = this.queue.then(() => this.writeText(transcript));
-    this.queue = write.catch(() => undefined);
+    const delivery = this.queue.then(async () => {
+      await this.writeText(transcript);
+      if (!options.autoPaste) return 'copied' as const;
 
-    return write.then(
-      () => 'copied',
+      try {
+        await this.paste();
+        return 'pasted' as const;
+      } catch {
+        return 'copied' as const;
+      }
+    });
+    this.queue = delivery.then(
+      () => undefined,
+      () => undefined,
+    );
+
+    return delivery.then(
+      (result) => result,
       () => 'failed',
     );
   }

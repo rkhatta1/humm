@@ -59,14 +59,15 @@ describe('ShortcutDaemonClient', () => {
     client.start();
     const peer = await getPeer();
     peer.write(
-      '1 abc-123 0 released\n' +
-        '1 abc-123 1 pressed\n' +
-        '1 abc-123 2 pressed\n' +
-        '1 abc-123 3 released\n',
+      '2 abc-123 0 cleared\n' +
+        '2 abc-123 1 pressed\n' +
+        '2 abc-123 2 pressed\n' +
+        '2 abc-123 3 released\n' +
+        '2 abc-123 4 cleared\n',
     );
     await new Promise((resolve) => setImmediate(resolve));
 
-    assert.deepEqual(transitions, ['pressed', 'released']);
+    assert.deepEqual(transitions, ['pressed', 'released', 'cleared']);
   });
 
   it('releases a pressed shortcut when the daemon heartbeat stops', async () => {
@@ -82,9 +83,9 @@ describe('ShortcutDaemonClient', () => {
 
     client.start();
     const peer = await getPeer();
-    peer.write('1 abc-123 0 pressed\n');
+    peer.write('2 abc-123 0 pressed\n');
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    assert.deepEqual(transitions, ['pressed', 'released']);
+    assert.deepEqual(transitions, ['pressed', 'released', 'cleared']);
   });
 });

@@ -25,7 +25,9 @@ import {
 } from './main/security-policy';
 import { SarvamRealtimeTransport } from './main/sarvam-realtime-transport';
 import { ShortcutDaemonClient } from './main/shortcut-daemon-client';
+import { ShortcutClearGate } from './main/shortcut-clear-gate';
 import { createSystemClipboardWriter } from './main/system-clipboard-writer';
+import { WaylandPortalPaste } from './main/wayland-portal-paste';
 
 type SecurityPolicy = ReturnType<typeof createSecurityPolicy>;
 
@@ -34,6 +36,9 @@ let activeDictation:
   | { session: DictationSession; sender: WebContents }
   | undefined;
 let activeShortcutClient: ShortcutDaemonClient | undefined;
+let autoPasteEnabled = false;
+let portalPaste: WaylandPortalPaste | undefined;
+const shortcutClearGate = new ShortcutClearGate();
 
 const SHORTCUT_SOCKET_PATH = '/run/humm-shortcutd.sock';
 const clipboardDelivery = new ClipboardDelivery(
@@ -41,6 +46,13 @@ const clipboardDelivery = new ClipboardDelivery(
     waylandDisplay: process.env.WAYLAND_DISPLAY,
     electronWriteText: (text) => clipboard.writeText(text),
   }),
+  async () => {
+    await shortcutClearGate.wait();
+    if (!portalPaste) {
+      throw new Error('Automatic paste is unavailable');
+    }
+    return portalPaste.paste();
+  },
 );
 
 if (started) {
@@ -63,6 +75,25 @@ const loadLocalEnvironment = () => {
 
     throw error;
   }
+};
+
+const createPortalPaste = () => {
+  if (!process.env.WAYLAND_DISPLAY) return undefined;
+
+  return new WaylandPortalPaste({
+    helperPath: app.isPackaged
+      ? path.join(process.resourcesPath, 'wayland-portal-paste-helper.js')
+      : path.join(
+          app.getAppPath(),
+          'src/main/wayland-portal-paste-helper.js',
+        ),
+  });
+};
+
+const disableAutoPaste = () => {
+  autoPasteEnabled = false;
+  portalPaste?.dispose();
+  portalPaste = undefined;
 };
 
 const rendererContextFromIpc = (
@@ -92,6 +123,33 @@ const registerIpc = () => {
     return getDictationReadiness(
       process.env.SARVAM_API_SUBSCRIPTION_KEY,
     );
+  });
+
+  ipcMain.handle(HUMM_IPC_CHANNELS.setAutoPaste, async (event, ...args) => {
+    if (!activeSecurityPolicy) {
+      throw new Error('Humm renderer is unavailable');
+    }
+
+    activeSecurityPolicy.assertTrustedRenderer(rendererContextFromIpc(event));
+    if (args.length !== 1 || typeof args[0] !== 'boolean') {
+      throw new Error('Malformed automatic paste message');
+    }
+    if (!args[0]) {
+      disableAutoPaste();
+      return 'disabled';
+    }
+
+    const paste = portalPaste ?? createPortalPaste();
+    if (!paste) return 'unavailable';
+    portalPaste = paste;
+    try {
+      await paste.prepare();
+      autoPasteEnabled = true;
+      return 'ready';
+    } catch {
+      disableAutoPaste();
+      return 'unavailable';
+    }
   });
 
   ipcMain.handle(HUMM_IPC_CHANNELS.startDictation, async (event, ...args) => {
@@ -135,7 +193,9 @@ const registerIpc = () => {
           sender.send(HUMM_IPC_CHANNELS.dictationUpdate, update);
         }
 
-        void clipboardDelivery.accept(update);
+        void clipboardDelivery.accept(update, {
+          autoPaste: autoPasteEnabled,
+        });
 
         if (isTerminalUpdate(update)) activeDictation = undefined;
       },
@@ -311,6 +371,7 @@ const createWindow = async () => {
 
   mainWindow.on('closed', () => {
     disposeActiveDictation();
+    disableAutoPaste();
     activeShortcutClient?.dispose();
     activeShortcutClient = undefined;
     if (activeSecurityPolicy === securityPolicy) {
@@ -323,6 +384,11 @@ const createWindow = async () => {
   const shortcutClient = new ShortcutDaemonClient({
     socketPath: SHORTCUT_SOCKET_PATH,
     onTransition: (transition) => {
+      if (transition === 'pressed') shortcutClearGate.block();
+      if (transition === 'cleared') {
+        shortcutClearGate.clear();
+        return;
+      }
       if (!mainWindow.webContents.isDestroyed()) {
         mainWindow.webContents.send(
           HUMM_IPC_CHANNELS.globalShortcut,
@@ -349,6 +415,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  disableAutoPaste();
   activeShortcutClient?.dispose();
   activeShortcutClient = undefined;
   disposeActiveDictation();
