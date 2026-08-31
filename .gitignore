@@ -104,3 +104,6 @@ testing-audio/
 
 # Agent session handoffs
 .handoff/
+.scratch/
+
+memory/

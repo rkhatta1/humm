@@ -1,3 +1,5 @@
+import type { HummAppBridge } from './app-contract';
+
 export const HUMM_IPC_CHANNELS = {
   getReadiness: 'humm:get-readiness',
   startDictation: 'humm:start-dictation',
@@ -6,11 +8,9 @@ export const HUMM_IPC_CHANNELS = {
   dictationAudio: 'humm:dictation-audio',
   dictationUpdate: 'humm:dictation-update',
   globalShortcut: 'humm:global-shortcut',
-  setAutoPaste: 'humm:set-auto-paste',
 } as const;
 
 export type ShortcutTransition = 'pressed' | 'released';
-export type AutoPasteStatus = 'disabled' | 'ready' | 'unavailable';
 
 export type DictationReadiness =
   | { dictation: { available: true } }
@@ -63,12 +63,11 @@ export type DictationUpdate = DictationCommand & {
   error?: DictationErrorCategory;
 };
 
-export type HummBridge = {
+export type HummBridge = HummAppBridge & {
   getReadiness: () => Promise<DictationReadiness>;
   startDictation: (command: DictationCommand) => Promise<void>;
   stopDictation: (command: DictationCommand) => Promise<void>;
   failDictation: (failure: DictationFailure) => Promise<void>;
-  setAutoPasteEnabled: (enabled: boolean) => Promise<AutoPasteStatus>;
   sendAudio: (audio: DictationAudio) => void;
   onDictationUpdate: (
     listener: (update: DictationUpdate) => void,

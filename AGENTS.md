@@ -4,6 +4,7 @@ Package manager of choice: `pnpm`
 
 - this file is NOT to be edited unless specifically prompted by the user to do so.
 - when responding to me, be extremely concise and sacrifice grammar for the sake of concision.
+- often reach for `firecrawl-cli` and its skills to look up docs, techniques, guidance etc.
 - when the user demands a handoff doc, save it in this repo's `.handoff` directory. If it doesn't exist, create one.
 - Prohibit over-engineering. Planning can be aggressive, but execution must be lightweight.
 - Designs that cannot prove necessity are not done by default.

@@ -88,4 +88,23 @@ describe('ShortcutDaemonClient', () => {
 
     assert.deepEqual(transitions, ['pressed', 'released', 'cleared']);
   });
+
+  it('configures a version three daemon with the selected shortcut', async () => {
+    const { socketPath, getPeer } = await listen();
+    const client = new ShortcutDaemonClient({
+      socketPath,
+      shortcut: 'Ctrl+Alt+H',
+      onTransition: () => undefined,
+    });
+    resources.at(-1)!.client = client;
+
+    client.start();
+    const peer = await getPeer();
+    const command = new Promise<string>((resolve) => {
+      peer.once('data', (chunk) => resolve(chunk.toString('utf8')));
+    });
+    peer.write('3 abc-123 0 cleared\n');
+
+    assert.equal(await command, 'CONFIG 3 35\n');
+  });
 });

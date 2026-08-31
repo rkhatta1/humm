@@ -7,6 +7,7 @@ use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process;
+use std::str;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,44 +21,123 @@ pub enum DeviceSignal {
 
 pub const CONTROL_KEYS: [u16; 2] = [29, 97];
 pub const SHIFT_KEYS: [u16; 2] = [42, 54];
+pub const ALT_KEYS: [u16; 2] = [56, 100];
+pub const SUPER_KEYS: [u16; 2] = [125, 126];
 pub const SPACE_KEY: u16 = 57;
-pub const CHORD_KEYS: [u16; 5] = [
-    CONTROL_KEYS[0],
-    CONTROL_KEYS[1],
-    SHIFT_KEYS[0],
-    SHIFT_KEYS[1],
-    SPACE_KEY,
+pub const MODIFIER_CONTROL: u8 = 1;
+pub const MODIFIER_ALT: u8 = 2;
+pub const MODIFIER_SHIFT: u8 = 4;
+pub const MODIFIER_SUPER: u8 = 8;
+const ALL_MODIFIERS: u8 =
+    MODIFIER_CONTROL | MODIFIER_ALT | MODIFIER_SHIFT | MODIFIER_SUPER;
+const TRIGGER_KEYS: [u16; 45] = [
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 28,
+    30, 31, 32, 33, 34, 35, 36, 37, 38, 44, 45, 46, 47, 48, 49, 50, 57, 103, 105, 106, 108,
 ];
 
-#[derive(Default)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ShortcutChord {
+    modifier_mask: u8,
+    trigger: u16,
+}
+
+impl ShortcutChord {
+    pub fn new(modifier_mask: u8, trigger: u16) -> Option<Self> {
+        if modifier_mask == 0
+            || modifier_mask & !ALL_MODIFIERS != 0
+            || !TRIGGER_KEYS.contains(&trigger)
+        {
+            return None;
+        }
+        Some(Self {
+            modifier_mask,
+            trigger,
+        })
+    }
+
+    pub fn trigger(self) -> u16 {
+        self.trigger
+    }
+
+    pub fn requires(self, modifier: u8) -> bool {
+        self.modifier_mask & modifier != 0
+    }
+
+    pub fn is_relevant_key(self, key: u16) -> bool {
+        key == self.trigger
+            || (self.requires(MODIFIER_CONTROL) && CONTROL_KEYS.contains(&key))
+            || (self.requires(MODIFIER_ALT) && ALT_KEYS.contains(&key))
+            || (self.requires(MODIFIER_SHIFT) && SHIFT_KEYS.contains(&key))
+            || (self.requires(MODIFIER_SUPER) && SUPER_KEYS.contains(&key))
+    }
+}
+
+impl Default for ShortcutChord {
+    fn default() -> Self {
+        Self {
+            modifier_mask: MODIFIER_CONTROL | MODIFIER_SHIFT,
+            trigger: SPACE_KEY,
+        }
+    }
+}
+
+const MODIFIER_GROUPS: [(u8, [u16; 2]); 4] = [
+    (MODIFIER_CONTROL, CONTROL_KEYS),
+    (MODIFIER_ALT, ALT_KEYS),
+    (MODIFIER_SHIFT, SHIFT_KEYS),
+    (MODIFIER_SUPER, SUPER_KEYS),
+];
+
 pub struct ChordState {
     pressed_keys: HashSet<u16>,
     awaiting_clear: bool,
+    shortcut: ShortcutChord,
+}
+
+impl Default for ChordState {
+    fn default() -> Self {
+        Self::new(ShortcutChord::default())
+    }
 }
 
 impl ChordState {
-    pub fn from_pressed_keys(keys: impl IntoIterator<Item = u16>) -> Self {
+    pub fn new(shortcut: ShortcutChord) -> Self {
+        Self {
+            pressed_keys: HashSet::new(),
+            awaiting_clear: false,
+            shortcut,
+        }
+    }
+
+    pub fn from_pressed_keys(
+        shortcut: ShortcutChord,
+        keys: impl IntoIterator<Item = u16>,
+    ) -> Self {
         let mut state = Self {
             pressed_keys: keys
                 .into_iter()
-                .filter(|key| CHORD_KEYS.contains(key))
+                .filter(|key| shortcut.is_relevant_key(*key))
                 .collect(),
             awaiting_clear: false,
+            shortcut,
         };
         state.awaiting_clear = state.is_pressed();
         state
     }
 
     pub fn is_pressed(&self) -> bool {
-        CONTROL_KEYS
-            .iter()
-            .any(|key| self.pressed_keys.contains(key))
-            && SHIFT_KEYS.iter().any(|key| self.pressed_keys.contains(key))
-            && self.pressed_keys.contains(&SPACE_KEY)
+        MODIFIER_GROUPS.iter().all(|(modifier, keys)| {
+            !self.shortcut.requires(*modifier)
+                || keys.iter().any(|key| self.pressed_keys.contains(key))
+        }) && self.pressed_keys.contains(&self.shortcut.trigger())
+    }
+
+    pub fn shortcut(&self) -> ShortcutChord {
+        self.shortcut
     }
 
     pub fn apply(&mut self, key_code: u16, value: i32) -> Vec<DeviceSignal> {
-        if !CHORD_KEYS.contains(&key_code) || value == 2 {
+        if !self.shortcut.is_relevant_key(key_code) || value == 2 {
             return Vec::new();
         }
 
@@ -81,7 +161,7 @@ impl ChordState {
         let was_pressed = self.is_pressed();
         self.pressed_keys = keys
             .into_iter()
-            .filter(|key| CHORD_KEYS.contains(key))
+            .filter(|key| self.shortcut.is_relevant_key(*key))
             .collect();
 
         self.transitions_after_change(was_pressed)
@@ -130,6 +210,7 @@ impl ShortcutTransition {
 pub enum PeerChange {
     None,
     Connected,
+    Configured(ShortcutChord),
     Disconnected,
 }
 
@@ -201,6 +282,7 @@ pub struct ShortcutServer {
     allowed_uid: u32,
     epoch: String,
     next_sequence: u64,
+    client_buffer: String,
 }
 
 impl ShortcutServer {
@@ -226,6 +308,7 @@ impl ShortcutServer {
             allowed_uid,
             epoch: create_epoch(),
             next_sequence: 0,
+            client_buffer: String::new(),
         })
     }
 
@@ -255,12 +338,13 @@ impl ShortcutServer {
             allowed_uid,
             epoch: create_epoch(),
             next_sequence: 0,
+            client_buffer: String::new(),
         })
     }
 
     pub fn poll_peer(&mut self) -> io::Result<PeerChange> {
-        if self.poll_client()? {
-            return Ok(PeerChange::Disconnected);
+        if let Some(change) = self.poll_client()? {
+            return Ok(change);
         }
 
         loop {
@@ -269,6 +353,7 @@ impl ShortcutServer {
                     if peer_uid(&stream)? == self.allowed_uid && self.client.is_none() {
                         stream.set_nonblocking(true)?;
                         self.client = Some(stream);
+                        self.client_buffer.clear();
                         return Ok(PeerChange::Connected);
                     }
                 }
@@ -285,7 +370,7 @@ impl ShortcutServer {
             return false;
         };
         let frame = format!(
-            "2 {} {} {}\n",
+            "3 {} {} {}\n",
             self.epoch,
             self.next_sequence,
             state.protocol_state(),
@@ -300,16 +385,42 @@ impl ShortcutServer {
         true
     }
 
-    fn poll_client(&mut self) -> io::Result<bool> {
+    fn poll_client(&mut self) -> io::Result<Option<PeerChange>> {
         let Some(client) = self.client.as_mut() else {
-            return Ok(false);
+            return Ok(None);
         };
-        let mut unexpected_input = [0_u8; 1];
+        let mut input = [0_u8; 128];
 
-        match client.read(&mut unexpected_input) {
-            Ok(0) | Ok(_) => {
+        match client.read(&mut input) {
+            Ok(0) => {
                 self.client = None;
-                return Ok(true);
+                return Ok(Some(PeerChange::Disconnected));
+            }
+            Ok(count) => {
+                let chunk = str::from_utf8(&input[..count]).map_err(|_| {
+                    io::Error::new(io::ErrorKind::InvalidData, "invalid client command")
+                })?;
+                self.client_buffer.push_str(chunk);
+                if self.client_buffer.len() > 128 {
+                    self.client = None;
+                    return Ok(Some(PeerChange::Disconnected));
+                }
+                let Some(newline) = self.client_buffer.find('\n') else {
+                    return Ok(None);
+                };
+                let command = self.client_buffer[..newline].to_owned();
+                if !self.client_buffer[newline + 1..].is_empty() {
+                    self.client = None;
+                    return Ok(Some(PeerChange::Disconnected));
+                }
+                self.client_buffer.clear();
+                return match parse_shortcut_command(&command) {
+                    Ok(shortcut) => Ok(Some(PeerChange::Configured(shortcut))),
+                    Err(_) => {
+                        self.client = None;
+                        Ok(Some(PeerChange::Disconnected))
+                    }
+                };
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             Err(error) => {
@@ -318,8 +429,26 @@ impl ShortcutServer {
             }
         }
 
-        Ok(false)
+        Ok(None)
     }
+}
+
+fn parse_shortcut_command(command: &str) -> io::Result<ShortcutChord> {
+    let parts = command.split_whitespace().collect::<Vec<_>>();
+    if parts.len() != 3 || parts[0] != "CONFIG" {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid client command",
+        ));
+    }
+    let modifier_mask = parts[1]
+        .parse::<u8>()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid modifier mask"))?;
+    let trigger = parts[2]
+        .parse::<u16>()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid trigger key"))?;
+    ShortcutChord::new(modifier_mask, trigger)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "unsupported shortcut"))
 }
 
 fn create_epoch() -> String {
@@ -413,7 +542,10 @@ unsafe extern "C" {
 
 #[cfg(test)]
 mod tests {
-    use super::{ChordState, DeviceSignal, ShortcutState, ShortcutTransition};
+    use super::{
+        ChordState, DeviceSignal, MODIFIER_ALT, MODIFIER_CONTROL, ShortcutChord,
+        ShortcutState, ShortcutTransition, parse_shortcut_command,
+    };
 
     #[test]
     fn emits_edges_only_for_ctrl_shift_space_on_one_keyboard() {
@@ -455,5 +587,17 @@ mod tests {
             [ShortcutTransition::Released, ShortcutTransition::Cleared],
         );
         assert_eq!(state.apply(2, DeviceSignal::Released), []);
+    }
+
+    #[test]
+    fn supports_a_configured_modifier_chord() {
+        let shortcut = ShortcutChord::new(MODIFIER_CONTROL | MODIFIER_ALT, 35).unwrap();
+        let mut chord = ChordState::new(shortcut);
+
+        assert_eq!(parse_shortcut_command("CONFIG 3 35").unwrap(), shortcut);
+        assert_eq!(chord.apply(29, 1), []);
+        assert_eq!(chord.apply(56, 1), []);
+        assert_eq!(chord.apply(35, 1), [DeviceSignal::Pressed]);
+        assert_eq!(chord.apply(35, 0), [DeviceSignal::Released]);
     }
 }

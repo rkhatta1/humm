@@ -14,6 +14,7 @@ const config: ForgeConfig = {
     extraResource: [
       'src/main/wayland-portal-paste-helper.js',
       'src/main/portal-paste-chord.js',
+      'assets/humm-tray.png',
     ],
   },
   rebuildConfig: {},

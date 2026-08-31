@@ -10,8 +10,18 @@ import {
   HUMM_IPC_CHANNELS,
   type HummBridge,
 } from './dictation-contract';
+import { APP_IPC_CHANNELS } from './app-contract';
 
 const hummBridge: HummBridge = Object.freeze({
+  getAppSnapshot: () => ipcRenderer.invoke(APP_IPC_CHANNELS.getSnapshot),
+  saveSettings: (command) =>
+    ipcRenderer.invoke(APP_IPC_CHANNELS.saveSettings, command),
+  deleteTranscript: (id) =>
+    ipcRenderer.invoke(APP_IPC_CHANNELS.deleteTranscript, id),
+  clearTranscriptHistory: () =>
+    ipcRenderer.invoke(APP_IPC_CHANNELS.clearHistory),
+  copyTranscript: (id) =>
+    ipcRenderer.invoke(APP_IPC_CHANNELS.copyTranscript, id),
   getReadiness: () => ipcRenderer.invoke(HUMM_IPC_CHANNELS.getReadiness),
   startDictation: (command) =>
     ipcRenderer.invoke(HUMM_IPC_CHANNELS.startDictation, command),
@@ -19,8 +29,6 @@ const hummBridge: HummBridge = Object.freeze({
     ipcRenderer.invoke(HUMM_IPC_CHANNELS.stopDictation, command),
   failDictation: (failure) =>
     ipcRenderer.invoke(HUMM_IPC_CHANNELS.failDictation, failure),
-  setAutoPasteEnabled: (enabled) =>
-    ipcRenderer.invoke(HUMM_IPC_CHANNELS.setAutoPaste, enabled),
   sendAudio: (audio) =>
     ipcRenderer.send(HUMM_IPC_CHANNELS.dictationAudio, audio),
   onDictationUpdate: (listener) => {
@@ -54,6 +62,20 @@ const hummBridge: HummBridge = Object.freeze({
       ipcRenderer.removeListener(
         HUMM_IPC_CHANNELS.globalShortcut,
         handleTransition,
+      );
+    };
+  },
+  onAppSnapshotChanged: (listener) => {
+    const handleSnapshot = (
+      _event: IpcRendererEvent,
+      snapshot: Parameters<typeof listener>[0],
+    ) => listener(snapshot);
+
+    ipcRenderer.on(APP_IPC_CHANNELS.snapshotChanged, handleSnapshot);
+    return () => {
+      ipcRenderer.removeListener(
+        APP_IPC_CHANNELS.snapshotChanged,
+        handleSnapshot,
       );
     };
   },

@@ -13,7 +13,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use humm_shortcutd::{
-    CHORD_KEYS, CONTROL_KEYS, ChordState, DeviceSignal, PeerChange, SHIFT_KEYS, SPACE_KEY,
+    ALT_KEYS, CONTROL_KEYS, ChordState, DeviceSignal, MODIFIER_ALT, MODIFIER_CONTROL,
+    MODIFIER_SHIFT, MODIFIER_SUPER, PeerChange, SHIFT_KEYS, SUPER_KEYS, ShortcutChord,
     ShortcutServer, ShortcutState,
 };
 
@@ -164,16 +165,19 @@ fn run(config: Config) -> io::Result<()> {
     let mut active_devices = HashMap::<PathBuf, u64>::new();
     let mut shortcut = ShortcutState::default();
     let mut next_device_id = 1_u64;
-    let mut connected = false;
-
-    while !connected {
+    let shortcut_chord = loop {
         match server.poll_peer()? {
-            PeerChange::Connected => connected = true,
-            PeerChange::Disconnected | PeerChange::None => {
-                thread::sleep(EVENT_POLL_INTERVAL);
+            PeerChange::Connected => {
+                if !server.send_state(shortcut.phase()) {
+                    return Ok(());
+                }
             }
+            PeerChange::Configured(shortcut_chord) => break shortcut_chord,
+            PeerChange::Disconnected => return Ok(()),
+            PeerChange::None => {}
         }
-    }
+        thread::sleep(EVENT_POLL_INTERVAL);
+    };
 
     let mut next_scan = Instant::now();
     let mut next_heartbeat = Instant::now();
@@ -181,6 +185,7 @@ fn run(config: Config) -> io::Result<()> {
     loop {
         match server.poll_peer()? {
             PeerChange::Connected => {}
+            PeerChange::Configured(_) => return Ok(()),
             PeerChange::Disconnected => return Ok(()),
             PeerChange::None => {}
         }
@@ -188,6 +193,7 @@ fn run(config: Config) -> io::Result<()> {
         if Instant::now() >= next_scan {
             reconcile_devices(
                 &config,
+                shortcut_chord,
                 &sender,
                 &mut active_devices,
                 &mut shortcut,
@@ -220,6 +226,7 @@ fn run(config: Config) -> io::Result<()> {
 
 fn reconcile_devices(
     config: &Config,
+    shortcut_chord: ShortcutChord,
     sender: &Sender<DeviceMessage>,
     active_devices: &mut HashMap<PathBuf, u64>,
     shortcut: &mut ShortcutState,
@@ -248,7 +255,7 @@ fn reconcile_devices(
             continue;
         }
 
-        let Some((device, chord)) = open_eligible_keyboard(&path)? else {
+        let Some((device, chord)) = open_eligible_keyboard(&path, shortcut_chord)? else {
             continue;
         };
         let id = *next_device_id;
@@ -309,18 +316,25 @@ fn is_udev_keyboard(path: &Path) -> io::Result<bool> {
     Ok(contents.lines().any(|line| line == "E:ID_INPUT_KEYBOARD=1"))
 }
 
-fn open_eligible_keyboard(path: &Path) -> io::Result<Option<(File, ChordState)>> {
+fn open_eligible_keyboard(
+    path: &Path,
+    shortcut: ShortcutChord,
+) -> io::Result<Option<(File, ChordState)>> {
     let device = match File::open(path) {
         Ok(device) => device,
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(None),
         Err(error) => return Err(error),
     };
     let capabilities = key_capabilities(&device)?;
-    let eligible = bit_is_set(&capabilities, SPACE_KEY)
-        && CONTROL_KEYS
-            .iter()
-            .any(|key| bit_is_set(&capabilities, *key))
-        && SHIFT_KEYS.iter().any(|key| bit_is_set(&capabilities, *key))
+    let modifier_supported = |modifier, keys: &[u16]| {
+        !shortcut.requires(modifier)
+            || keys.iter().any(|key| bit_is_set(&capabilities, *key))
+    };
+    let eligible = bit_is_set(&capabilities, shortcut.trigger())
+        && modifier_supported(MODIFIER_CONTROL, &CONTROL_KEYS)
+        && modifier_supported(MODIFIER_ALT, &ALT_KEYS)
+        && modifier_supported(MODIFIER_SHIFT, &SHIFT_KEYS)
+        && modifier_supported(MODIFIER_SUPER, &SUPER_KEYS)
         && LETTER_KEYS
             .iter()
             .all(|letter| bit_is_set(&capabilities, *letter));
@@ -329,7 +343,10 @@ fn open_eligible_keyboard(path: &Path) -> io::Result<Option<(File, ChordState)>>
         return Ok(None);
     }
 
-    let chord = ChordState::from_pressed_keys(pressed_chord_keys(&device)?);
+    let chord = ChordState::from_pressed_keys(
+        shortcut,
+        pressed_shortcut_keys(&device, shortcut)?,
+    );
     Ok(Some((device, chord)))
 }
 
@@ -390,7 +407,10 @@ fn observe_device(
     while let Some(event) = read_event(device)? {
         if sync_lost {
             if event.event_type == EV_SYN && event.code == SYN_REPORT {
-                for signal in chord.replace_pressed_keys(pressed_chord_keys(device)?) {
+                let shortcut = chord.shortcut();
+                for signal in
+                    chord.replace_pressed_keys(pressed_shortcut_keys(device, shortcut)?)
+                {
                     send_signal(sender, id, path, signal)?;
                 }
                 sync_lost = false;
@@ -454,7 +474,7 @@ fn read_event(reader: &mut impl Read) -> io::Result<Option<InputEvent>> {
     Ok(Some(unsafe { event.assume_init() }))
 }
 
-fn pressed_chord_keys(device: &File) -> io::Result<Vec<u16>> {
+fn pressed_shortcut_keys(device: &File, shortcut: ShortcutChord) -> io::Result<Vec<u16>> {
     let mut bitmap = vec![0_u8; usize::from(KEY_MAX / 8 + 1)];
     // SAFETY: EVIOCGKEY writes at most the encoded bitmap length to this live
     // allocation, and the file descriptor remains open during the call.
@@ -468,10 +488,8 @@ fn pressed_chord_keys(device: &File) -> io::Result<Vec<u16>> {
     if result == -1 {
         return Err(io::Error::last_os_error());
     }
-    Ok(CHORD_KEYS
-        .iter()
-        .copied()
-        .filter(|key| bit_is_set(&bitmap, *key))
+    Ok((0..=KEY_MAX)
+        .filter(|key| shortcut.is_relevant_key(*key) && bit_is_set(&bitmap, *key))
         .collect())
 }
 

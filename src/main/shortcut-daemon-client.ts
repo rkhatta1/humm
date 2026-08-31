@@ -1,9 +1,12 @@
 import { createConnection, type Socket } from 'node:net';
 
+import { DEFAULT_SHORTCUT, parseShortcut } from '../shortcut.ts';
+
 export type ShortcutTransition = 'pressed' | 'released' | 'cleared';
 
 type ShortcutDaemonClientOptions = {
   socketPath: string;
+  shortcut?: string;
   onTransition: (transition: ShortcutTransition) => void;
   heartbeatTimeoutMs?: number;
   reconnectDelayMs?: number;
@@ -13,7 +16,7 @@ const DEFAULT_HEARTBEAT_TIMEOUT_MS = 3_000;
 const DEFAULT_RECONNECT_DELAY_MS = 500;
 const MAX_FRAME_BYTES = 128;
 const FRAME_PATTERN =
-  /^2 ([0-9a-f]+-[0-9a-f]+) (0|[1-9][0-9]*) (pressed|released|cleared)$/;
+  /^(2|3) ([0-9a-f]+-[0-9a-f]+) (0|[1-9][0-9]*) (pressed|released|cleared)$/;
 
 export class ShortcutDaemonClient {
   private readonly options: ShortcutDaemonClientOptions;
@@ -22,6 +25,7 @@ export class ShortcutDaemonClient {
   private buffer = '';
   private epoch: string | undefined;
   private expectedSequence = 0n;
+  private configuredEpoch: string | undefined;
   private state: ShortcutTransition = 'cleared';
   private started = false;
   private disposed = false;
@@ -53,6 +57,7 @@ export class ShortcutDaemonClient {
 
     this.buffer = '';
     this.epoch = undefined;
+    this.configuredEpoch = undefined;
     this.expectedSequence = 0n;
     const socket = createConnection(this.options.socketPath);
     this.socket = socket;
@@ -85,7 +90,7 @@ export class ShortcutDaemonClient {
       this.buffer = this.buffer.slice(newline + 1);
       if (
         Buffer.byteLength(frame) > MAX_FRAME_BYTES ||
-        !this.acceptFrame(frame)
+        !this.acceptFrame(socket, frame)
       ) {
         socket.destroy();
         return;
@@ -96,13 +101,14 @@ export class ShortcutDaemonClient {
     if (Buffer.byteLength(this.buffer) > MAX_FRAME_BYTES) socket.destroy();
   }
 
-  private acceptFrame(frame: string) {
+  private acceptFrame(socket: Socket, frame: string) {
     const match = FRAME_PATTERN.exec(frame);
     if (!match) return false;
 
-    const epoch = match[1];
-    const rawSequence = match[2];
-    const state = match[3];
+    const version = match[1];
+    const epoch = match[2];
+    const rawSequence = match[3];
+    const state = match[4];
     if (state !== 'pressed' && state !== 'released' && state !== 'cleared') {
       return false;
     }
@@ -116,6 +122,16 @@ export class ShortcutDaemonClient {
 
     this.epoch = epoch;
     this.expectedSequence += 1n;
+    if (version === '3' && this.configuredEpoch !== epoch) {
+      const shortcut = parseShortcut(
+        this.options.shortcut ?? DEFAULT_SHORTCUT,
+      );
+      if (!shortcut) return false;
+      socket.write(
+        `CONFIG ${shortcut.modifierMask} ${shortcut.evdevCode}\n`,
+      );
+      this.configuredEpoch = epoch;
+    }
     if (state !== this.state) {
       this.state = state;
       this.options.onTransition(state);

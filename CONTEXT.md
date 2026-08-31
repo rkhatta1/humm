@@ -20,9 +20,13 @@ _Avoid_: Draft, live text
 The authoritative text that completes a successful Dictation and replaces its Partial Transcript. It preserves every provider-finalized utterance in order; Indic-language speech is returned in Romanized Latin script, matching common typed usage.
 _Avoid_: Result, completed text
 
+**Transcript Ledger**:
+The local, user-controlled history of the latest 100 non-empty Final Transcripts. Entries contain only final text and completion time; audio and Partial Transcripts are never stored. Users can copy, delete, or clear entries from Humm.
+_Avoid_: Recording archive, cloud history, analytics log
+
 **Clipboard Delivery**:
 The one-time copy of a successful Final Transcript to the operating system's normal clipboard. Partial Transcripts, No Speech, and failed Dictations never replace existing clipboard content. Clipboard content lives outside Humm and remains available to other applications until the desktop or another application replaces it.
-_Avoid_: History, automatic insertion, primary selection
+_Avoid_: Transcript Ledger, automatic insertion, primary selection
 
 **Automatic Paste**:
 An optional follow-up to successful Clipboard Delivery that asks the desktop to paste the Final Transcript into the currently focused application. It never replaces Clipboard Delivery: unavailable permission, unsupported targets, and paste failures leave the copied transcript available for manual paste.

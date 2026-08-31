@@ -11,6 +11,7 @@ import { createRoot } from 'react-dom/client';
 
 import type { DictationState, DictationUpdate } from './dictation-contract';
 import './index.css';
+import { HummApp } from './renderer/app';
 import { MicrophoneCapture } from './renderer/microphone-capture';
 import {
   getOverlayPresentation,
@@ -22,7 +23,6 @@ type WaveformBarStyle = CSSProperties & {
   '--wave-scale': number;
 };
 
-const AUTO_PASTE_STORAGE_KEY = 'humm:auto-paste';
 const WAVEFORM_PROFILE = [
   0.42, 0.72, 0.55, 0.92, 0.64, 1, 0.58, 0.82, 0.48, 0.7, 0.38,
 ];
@@ -164,41 +164,6 @@ const HummOverlay = () => {
       active = false;
     };
   }, []);
-
-  const setAutoPaste = useCallback(async (enabled: boolean) => {
-    if (!enabled) {
-      try {
-        localStorage.removeItem(AUTO_PASTE_STORAGE_KEY);
-      } catch {
-        // Preference persistence is best-effort.
-      }
-      await window.humm.setAutoPasteEnabled(false).catch(() => undefined);
-      return;
-    }
-
-    const status = await window.humm
-      .setAutoPasteEnabled(true)
-      .catch(() => 'unavailable' as const);
-    try {
-      if (status === 'ready') {
-        localStorage.setItem(AUTO_PASTE_STORAGE_KEY, 'enabled');
-      } else {
-        localStorage.removeItem(AUTO_PASTE_STORAGE_KEY);
-      }
-    } catch {
-      // Preference persistence is best-effort.
-    }
-  }, []);
-
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(AUTO_PASTE_STORAGE_KEY) === 'enabled') {
-        void setAutoPaste(true);
-      }
-    } catch {
-      // Automatic Paste remains disabled when storage is unavailable.
-    }
-  }, [setAutoPaste]);
 
   useEffect(
     () =>
@@ -359,8 +324,11 @@ if (!root) {
   throw new Error('Renderer root element was not found');
 }
 
+const surface = new URLSearchParams(window.location.search).get('surface');
+document.documentElement.dataset.surface = surface === 'app' ? 'app' : 'overlay';
+
 createRoot(root).render(
   <StrictMode>
-    <HummOverlay />
+    {surface === 'app' ? <HummApp /> : <HummOverlay />}
   </StrictMode>,
 );
