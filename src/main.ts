@@ -12,7 +12,6 @@ import {
   type IpcMainInvokeEvent,
   type WebContents,
 } from 'electron';
-import started from 'electron-squirrel-startup';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
@@ -76,8 +75,6 @@ const clipboardDelivery = new ClipboardDelivery(
     return portalPaste.paste();
   },
 );
-
-if (started) app.quit();
 
 const loadLocalEnvironment = () => {
   if (app.isPackaged) return;
@@ -558,11 +555,10 @@ const createAppWindow = async () => {
 };
 
 const createTray = () => {
-  const image = nativeImage.createFromPath(
-    app.isPackaged
-      ? path.join(process.resourcesPath, 'humm-tray.png')
-      : path.join(app.getAppPath(), 'assets/humm-tray.png'),
-  );
+  const iconPath = app.isPackaged
+    ? path.join(process.resourcesPath, 'logo.png')
+    : path.join(app.getAppPath(), 'assets/logo.png');
+  const image = nativeImage.createFromPath(iconPath);
   tray = new Tray(image.resize({ width: 18, height: 18, quality: 'best' }));
   tray.setToolTip('Humm');
   tray.setContextMenu(

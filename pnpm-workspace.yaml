@@ -1,9 +1,13 @@
 allowBuilds:
   electron: true
-  electron-winstaller: true
 
 blockExoticSubdeps: false
 
 minimumReleaseAge: 21600
+
+# Electron 43.5.0 fixes the upstream GNOME/Wayland tray regression. Keep this
+# exception exact so newer Electron releases still observe the age gate.
+minimumReleaseAgeExclude:
+  - electron@43.5.0
 
 nodeLinker: hoisted

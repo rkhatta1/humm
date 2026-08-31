@@ -28,10 +28,17 @@ chord for its session; every key in that chord must be held on one keyboard.
 `ALLOWED_UID` is the desktop user allowed to connect after the socket's `humm`
 group permission check.
 
-Install the files under `packaging/linux/` using the distribution package
-manager, add the intended desktop user to the narrow `humm` client group, then
-enable `humm-shortcutd.socket`. Never add the desktop user to `input`; only the
-static `humm-shortcutd` identity receives that supplementary group.
+The repository's canonical source installation is:
+
+```bash
+pnpm package
+sudo ./scripts/install-linux.sh "$USER"
+```
+
+It installs the files under `packaging/linux/`, adds the intended desktop user
+to the narrow `humm` client group, and enables `humm-shortcutd.socket`. Never
+add the desktop user to `input`; only the static `humm-shortcutd` identity
+receives that supplementary group.
 
 ## Protocol
 

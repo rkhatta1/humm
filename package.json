@@ -1,28 +1,53 @@
 {
   "name": "humm",
   "productName": "humm",
-  "version": "1.0.0",
-  "description": "Desktop dictation for Linux.",
+  "version": "0.1.0",
+  "description": "Minimal desktop dictation for Linux.",
   "main": ".vite/build/main.js",
   "private": true,
   "packageManager": "pnpm@11.23.0",
+  "engines": {
+    "node": "24.x",
+    "pnpm": "11.x"
+  },
   "scripts": {
-    "start": "electron-forge start -- --ozone-platform=x11",
-    "package": "electron-forge package",
-    "make": "electron-forge make",
+    "start:app": "electron-forge start -- --ozone-platform=x11",
+    "start": "pnpm run check:node && pnpm run check:linux-sandbox && pnpm run start:app",
+    "build:native": "cargo build --release --locked --manifest-path native/shortcut-daemon/Cargo.toml",
+    "check:linux-sandbox": "node scripts/check-electron-sandbox.mjs",
+    "check:node": "node scripts/check-node-version.mjs",
+    "package:app": "electron-forge package",
+    "package": "pnpm run check:node && pnpm run build:native && pnpm run package:app",
+    "make:app": "electron-forge make",
+    "make:deb": "pnpm run check:node && electron-forge make --targets deb",
+    "make:rpm": "pnpm run check:node && electron-forge make --targets rpm",
+    "make": "pnpm run check:node && pnpm run build:native && pnpm run make:app",
     "publish": "electron-forge publish",
+    "setup:linux-sandbox": "sudo ./scripts/configure-electron-sandbox.sh",
     "test": "node --test --experimental-strip-types src/**/*.test.mts",
     "lint": "oxlint .",
     "typecheck": "tsc --noEmit"
   },
-  "keywords": [],
+  "homepage": "https://github.com/rkhatta1/humm#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rkhatta1/humm.git"
+  },
+  "bugs": {
+    "url": "https://github.com/rkhatta1/humm/issues"
+  },
+  "keywords": [
+    "dictation",
+    "linux",
+    "speech-to-text",
+    "wayland"
+  ],
   "author": {
-    "name": "rkhatta1",
+    "name": "Raajveer Khatta",
     "email": "rkhatta1@asu.edu"
   },
   "license": "MIT",
   "dependencies": {
-    "electron-squirrel-startup": "^1.0.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },
@@ -30,19 +55,16 @@
     "@electron-forge/cli": "^7.11.2",
     "@electron-forge/maker-deb": "^7.11.2",
     "@electron-forge/maker-rpm": "^7.11.2",
-    "@electron-forge/maker-squirrel": "^7.11.2",
-    "@electron-forge/maker-zip": "^7.11.2",
     "@electron-forge/plugin-auto-unpack-natives": "^7.11.2",
     "@electron-forge/plugin-fuses": "^7.11.2",
     "@electron-forge/plugin-vite": "^7.11.2",
     "@electron-forge/shared-types": "^7.11.2",
     "@electron/fuses": "^1.8.0",
     "@tailwindcss/vite": "^4.3.3",
-    "@types/electron-squirrel-startup": "^1.0.2",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.0.5",
-    "electron": "^43.3.0",
+    "electron": "43.5.0",
     "oxlint": "^1.77.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",

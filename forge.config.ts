@@ -1,7 +1,5 @@
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { resolve } from 'node:path';
-import { MakerSquirrel } from '@electron-forge/maker-squirrel';
-import { MakerZIP } from '@electron-forge/maker-zip';
 import { MakerDeb } from '@electron-forge/maker-deb';
 import { MakerRpm } from '@electron-forge/maker-rpm';
 import { VitePlugin } from '@electron-forge/plugin-vite';
@@ -11,24 +9,52 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
+    icon: 'assets/logo.png',
     extraResource: [
       'src/main/wayland-portal-paste-helper.js',
       'src/main/portal-paste-chord.js',
-      'assets/humm-tray.png',
+      'assets/logo.png',
     ],
   },
   rebuildConfig: {},
   makers: [
-    new MakerSquirrel({}),
-    new MakerZIP({}, ['darwin']),
     new MakerRpm({
       options: {
+        categories: ['Utility'],
+        description: 'Minimal desktop dictation for Linux.',
         execArguments: ['--ozone-platform=x11'],
+        homepage: 'https://github.com/rkhatta1/humm',
+        icon: resolve('assets/logo.png'),
+        license: 'MIT',
+        productName: 'Humm',
+        requires: [
+          'at-spi2-core',
+          'gjs',
+          'libsecret',
+          'wl-clipboard',
+          'xdg-desktop-portal',
+        ],
       },
     }),
     new MakerDeb({
       options: {
+        categories: ['Utility'],
+        description: 'Minimal desktop dictation for Linux.',
+        depends: [
+          'gir1.2-atspi-2.0',
+          'gjs',
+          'libsecret-1-0',
+          'wl-clipboard',
+          'xdg-desktop-portal',
+        ],
         desktopTemplate: resolve('packaging/linux/humm.desktop.ejs'),
+        genericName: 'Desktop Dictation',
+        homepage: 'https://github.com/rkhatta1/humm',
+        icon: resolve('assets/logo.png'),
+        maintainer: 'Raajveer Khatta <rkhatta1@asu.edu>',
+        priority: 'optional',
+        productName: 'Humm',
+        section: 'utils',
       },
     }),
   ],

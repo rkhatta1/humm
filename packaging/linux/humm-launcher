@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /opt/humm/humm --ozone-platform=x11 "$@"

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Humm
+GenericName=Desktop Dictation
+Comment=Minimal desktop dictation for Linux
+Exec=/usr/local/bin/humm %U
+Icon=humm
+Type=Application
+Terminal=false
+StartupNotify=true
+Categories=Utility;

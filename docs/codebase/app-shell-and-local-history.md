@@ -11,6 +11,11 @@ Each window has an exact URL and `webContents` security policy. App IPC cannot b
 
 Closing the app window hides it. The tray opens it again; only tray **Quit** or an application quit event terminates Humm.
 
+Linux tray support is pinned to Electron `43.5.0`, which fixes the upstream
+GNOME/Wayland StatusNotifierItem regression present in earlier Electron 43
+releases. The tray uses `assets/logo.png`, resized to the panel's small-icon
+size at runtime.
+
 ## Local state
 
 `src/main/app-state-store.ts` writes `${app.getPath('userData')}/state.json` atomically with mode `0600`. It stores:

@@ -5,6 +5,7 @@ Name=<%= productName %>
 <% } %>Exec=<%= name %> --ozone-platform=x11 %U
 Icon=<%= name %>
 Type=Application
+Terminal=false
 StartupNotify=true
 <% if (categories && categories.length) { %>Categories=<%= categories.join(';') %>;
 <% } %><% if (mimeType && mimeType.length) { %>MimeType=<%= mimeType.join(';') %>;
