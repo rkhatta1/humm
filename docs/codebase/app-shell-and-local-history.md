@@ -11,9 +11,10 @@ entry dynamically imports a surface-specific module:
 Each window has an exact URL and `webContents` security policy. App IPC cannot be called by the overlay, and microphone IPC remains overlay-only.
 
 Closing the app window hides it. The tray opens it again; only tray **Quit** or an application quit event terminates Humm.
-While hidden, the app receives no Transcript Ledger snapshot broadcasts. Tray
-reopen sends one fresh snapshot, and an incoming snapshot never replaces an
-unsaved Settings draft.
+The hidden renderer remains available and receives Transcript Ledger snapshot
+broadcasts, so completed Dictations cannot leave its history stale. Tray reopen
+also sends a fresh snapshot defensively, and an incoming snapshot never
+replaces an unsaved Settings draft.
 
 Linux tray support is pinned to Electron `43.5.0`, which fixes the upstream
 GNOME/Wayland StatusNotifierItem regression present in earlier Electron 43

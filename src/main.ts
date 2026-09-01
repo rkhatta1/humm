@@ -43,9 +43,15 @@ import { ShortcutDaemonClient } from './main/shortcut-daemon-client';
 import { createSystemClipboardWriter } from './main/system-clipboard-writer';
 import { refineTranscript } from './main/transcript-refinement';
 import { WaylandPortalPaste } from './main/wayland-portal-paste';
+import { X11Paste } from './main/x11-paste';
 import { parseShortcut } from './shortcut';
 
 type SecurityPolicy = ReturnType<typeof createSecurityPolicy>;
+type AutomaticPaste = {
+  prepare(): Promise<void>;
+  paste(): Promise<void>;
+  dispose(): void;
+};
 
 const SHORTCUT_SOCKET_PATH = '/run/humm-shortcutd.sock';
 const APP_STATE_FILE = 'state.json';
@@ -66,7 +72,7 @@ let secureStorageAvailable = false;
 let autoPasteEnabled = false;
 let transcriptRefinementEnabled: boolean =
   DEFAULT_APP_SETTINGS.transcriptRefinementEnabled;
-let portalPaste: WaylandPortalPaste | undefined;
+let automaticPaste: AutomaticPaste | undefined;
 let isQuitting = false;
 
 const shortcutClearGate = new ShortcutClearGate();
@@ -77,8 +83,8 @@ const clipboardDelivery = new ClipboardDelivery(
   }),
   async () => {
     await shortcutClearGate.wait();
-    if (!portalPaste) throw new Error('Automatic paste is unavailable');
-    return portalPaste.paste();
+    if (!automaticPaste) throw new Error('Automatic paste is unavailable');
+    return automaticPaste.paste();
   },
 );
 
@@ -94,19 +100,22 @@ const loadLocalEnvironment = () => {
   }
 };
 
-const createPortalPaste = () => {
-  if (!process.env.WAYLAND_DISPLAY) return undefined;
-  return new WaylandPortalPaste({
-    helperPath: app.isPackaged
-      ? path.join(process.resourcesPath, 'wayland-portal-paste-helper.js')
-      : path.join(app.getAppPath(), 'src/main/wayland-portal-paste-helper.js'),
-  });
+const createAutomaticPaste = (): AutomaticPaste | undefined => {
+  if (process.env.WAYLAND_DISPLAY) {
+    return new WaylandPortalPaste({
+      helperPath: app.isPackaged
+        ? path.join(process.resourcesPath, 'wayland-portal-paste-helper.js')
+        : path.join(app.getAppPath(), 'src/main/wayland-portal-paste-helper.js'),
+    });
+  }
+  if (process.env.DISPLAY) return new X11Paste();
+  return undefined;
 };
 
 const disableAutoPaste = () => {
   autoPasteEnabled = false;
-  portalPaste?.dispose();
-  portalPaste = undefined;
+  automaticPaste?.dispose();
+  automaticPaste = undefined;
 };
 
 const applyAutoPaste = async (enabled: boolean) => {
@@ -114,9 +123,9 @@ const applyAutoPaste = async (enabled: boolean) => {
     disableAutoPaste();
     return false;
   }
-  const paste = portalPaste ?? createPortalPaste();
+  const paste = automaticPaste ?? createAutomaticPaste();
   if (!paste) return false;
-  portalPaste = paste;
+  automaticPaste = paste;
   try {
     await paste.prepare();
     autoPasteEnabled = true;
@@ -178,7 +187,6 @@ const snapshotDelivery = new SnapshotDelivery<AppSnapshot>({
     if (!window) return undefined;
     return {
       isAvailable: () => !window.webContents.isDestroyed(),
-      isVisible: () => window.isVisible(),
       send: (snapshot) =>
         window.webContents.send(APP_IPC_CHANNELS.snapshotChanged, snapshot),
     };

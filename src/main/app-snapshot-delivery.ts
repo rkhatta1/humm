@@ -1,6 +1,5 @@
 export type SnapshotTarget<T> = {
   isAvailable: () => boolean;
-  isVisible: () => boolean;
   send: (snapshot: T) => void;
 };
 
@@ -17,21 +16,16 @@ export class SnapshotDelivery<T> {
   }
 
   broadcast() {
-    return this.send(true);
+    return this.send();
   }
 
   refresh() {
-    return this.send(false);
+    return this.send();
   }
 
-  private send(requireVisible: boolean) {
+  private send() {
     const target = this.options.getTarget();
-    if (
-      !target?.isAvailable() ||
-      (requireVisible && !target.isVisible())
-    ) {
-      return false;
-    }
+    if (!target?.isAvailable()) return false;
     target.send(this.options.getSnapshot());
     return true;
   }

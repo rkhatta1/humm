@@ -3,8 +3,7 @@ import { it } from 'node:test';
 
 import { SnapshotDelivery } from './app-snapshot-delivery.ts';
 
-it('skips hidden-window updates and refreshes once when shown', () => {
-  let visible = false;
+it('broadcasts ledger updates whenever the renderer remains available', () => {
   let snapshotBuilds = 0;
   const received: number[] = [];
   const delivery = new SnapshotDelivery({
@@ -14,17 +13,11 @@ it('skips hidden-window updates and refreshes once when shown', () => {
     },
     getTarget: () => ({
       isAvailable: () => true,
-      isVisible: () => visible,
       send: (snapshot) => received.push(snapshot),
     }),
   });
 
-  assert.equal(delivery.broadcast(), false);
-  assert.equal(snapshotBuilds, 0);
-  assert.deepEqual(received, []);
-
-  visible = true;
-  assert.equal(delivery.refresh(), true);
+  assert.equal(delivery.broadcast(), true);
   assert.equal(snapshotBuilds, 1);
   assert.deepEqual(received, [1]);
 });

@@ -46,7 +46,7 @@ failure resolves as `failed`, does not disrupt Dictation completion or renderer
 updates, and does not prevent the next Dictation from copying. A paste failure
 resolves as `copied` because the clipboard remains the authoritative fallback.
 
-## Automatic Paste adapter
+## Automatic Paste adapters
 
 `src/main/wayland-portal-paste.ts` owns one GJS helper process and serializes a
 small content-free JSON command protocol. The helper obtains keyboard access
@@ -67,6 +67,14 @@ Shift, and Space key is up—so the synthetic chord cannot inherit a physical
 modifier still held after Space. Daemon loss reconciles to clear rather than
 leaving paste blocked.
 
+`src/main/x11-paste.ts` validates `/usr/bin/xdotool` when Automatic Paste is
+enabled in an X11 session. After Clipboard Delivery and shortcut clear, it uses
+XTEST to send `Ctrl+Shift+V` to the focused application. ChatGPT and Codex use
+`Ctrl+V` instead because their Linux desktop input duplicates
+`Ctrl+Shift+V` pastes. The command contains no transcript text. Debian and RPM
+packages declare `xdotool` as a runtime dependency; a missing or failed command
+disables Automatic Paste without affecting Clipboard Delivery.
+
 Automatic Paste is opt-in and the renderer persists only the enabled
 preference. Humm requests portal permission while enabling it, disables the
 feature when readiness fails, and disposes the session when the window closes
@@ -86,9 +94,9 @@ https://www.electronjs.org/docs/latest/api/clipboard
 
 Automated tests prove final-only eligibility, exact-text delivery, platform
 adapter selection, one attempt per Dictation, failure isolation, paste-after-
-copy ordering, helper lifecycle, target-aware paced paste-chord ordering, and
-recovery on the next Dictation. A deterministic GNOME Wayland probe also proved
-that unfocused Electron ownership fails while `wl-copy` succeeds. Live
-acceptance confirmed Clipboard Delivery and Automatic Paste from unfocused
-Dictation in Codex, Ghostty, and other tested desktop inputs. The final suite
-contains 39 passing tests; lint and typecheck are clean.
+copy ordering, Wayland helper lifecycle, X11 command preparation, target-aware
+Wayland paste-chord ordering, and recovery on the next Dictation. A
+deterministic GNOME Wayland probe also proved that unfocused Electron ownership
+fails while `wl-copy` succeeds. Live acceptance confirmed Clipboard Delivery
+and Automatic Paste from unfocused Dictation in Codex, Ghostty, and other
+tested Wayland inputs. X11 Automatic Paste still requires live acceptance.

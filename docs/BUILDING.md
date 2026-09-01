@@ -18,14 +18,14 @@ Ubuntu/Debian runtime and build dependencies:
 
 ```bash
 sudo apt install build-essential fakeroot gjs gir1.2-atspi-2.0 \
-  libsecret-1-0 wl-clipboard xdg-desktop-portal
+  libsecret-1-0 wl-clipboard xdotool xdg-desktop-portal
 ```
 
 Fedora runtime and build dependencies:
 
 ```bash
 sudo dnf install @development-tools at-spi2-core gjs libsecret \
-  rpm-build wl-clipboard xdg-desktop-portal
+  rpm-build wl-clipboard xdotool xdg-desktop-portal
 ```
 
 Install current Rust with [rustup](https://rustup.rs/) and Node 24 with your
@@ -134,9 +134,10 @@ desktop account to `input`.
 
 ### Clipboard copy or Automatic Paste fails
 
-Confirm `/usr/bin/wl-copy`, `/usr/bin/gjs`, AT-SPI 2, and the Remote Desktop
-portal are installed. Automatic Paste permission can also be revoked in the
-desktop Privacy settings and granted again by toggling it in Humm.
+On Wayland, confirm `/usr/bin/wl-copy`, `/usr/bin/gjs`, AT-SPI 2, and the
+Remote Desktop portal are installed. Portal permission can be revoked in the
+desktop Privacy settings and granted again by toggling Automatic Paste in
+Humm. On X11, confirm `/usr/bin/xdotool` is installed.
 
 ### Reset local app state
 
