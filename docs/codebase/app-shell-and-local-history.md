@@ -35,7 +35,7 @@ Audio and Partial Transcripts are never stored. The renderer receives only wheth
 
 ## Secure key storage
 
-Humm uses Electron `safeStorage` asynchronous encryption. Linux `basic_text` is rejected as insecure; when secure desktop key storage is unavailable, the UI disables key entry and leaves environment-based configuration unchanged.
+Humm uses Electron `safeStorage` asynchronous encryption. Linux `basic_text` is rejected as insecure; when secure desktop key storage is unavailable, the UI disables key entry and leaves environment-based configuration unchanged. When secure storage is available, legacy environment keys are encrypted into local state on startup so later launches do not depend on `.env.local`.
 
 ## Transcript Refinement
 

@@ -68,9 +68,10 @@ The setup command gives Electron's own Linux sandbox helper its required
 `root:root 4755` ownership/mode. Re-run it if reinstalling Electron replaces
 that helper. Humm never starts development with Chromium's sandbox disabled.
 
-Development can read `SARVAM_API_SUBSCRIPTION_KEY` and `OPENROUTER_API_KEY`
-from `.env.local`. That file is ignored and is not embedded in packaged builds;
-use the Settings pane to store keys for an installed app.
+Store API keys from Humm's Settings pane in development and installed builds.
+For compatibility, development can import `SARVAM_API_SUBSCRIPTION_KEY` and
+`OPENROUTER_API_KEY` from an ignored `.env.local`; when secure storage is
+available, Humm migrates them into the desktop keyring on startup.
 
 Closing the window hides Humm. Use its top-bar icon to reopen it or quit it
 fully. On vanilla GNOME, an AppIndicator/StatusNotifier extension is required;

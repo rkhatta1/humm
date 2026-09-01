@@ -26,6 +26,7 @@ import {
 import { HUMM_IPC_CHANNELS } from './dictation-contract';
 import { AppStateStore } from './main/app-state-store';
 import { SnapshotDelivery } from './main/app-snapshot-delivery';
+import { resolveApiKey } from './main/api-key-resolution';
 import { ClipboardDelivery } from './main/clipboard-delivery';
 import {
   DictationSession,
@@ -718,6 +719,11 @@ const decryptStoredKey = async (encryptedKey: string | undefined) => {
   }
 };
 
+const encryptStoredKey = async (key: string) => {
+  const encrypted = await safeStorage.encryptStringAsync(key);
+  return encrypted.toString('base64');
+};
+
 const initializeSecureStorage = async () => {
   secureStorageAvailable = await safeStorage.isAsyncEncryptionAvailable();
   if (
@@ -728,34 +734,37 @@ const initializeSecureStorage = async () => {
   }
   if (!stateStore) return;
   const settings = stateStore.snapshot().settings;
-  const sarvamKey = await decryptStoredKey(settings.encryptedSarvamApiKey);
-  const openRouterKey = await decryptStoredKey(
-    settings.encryptedOpenRouterApiKey,
-  );
-  activeSubscriptionKey =
-    sarvamKey?.key ??
-    (settings.sarvamApiKeyRemoved
-      ? undefined
-      : process.env.SARVAM_API_SUBSCRIPTION_KEY?.trim() || undefined);
-  activeOpenRouterApiKey =
-    openRouterKey?.key ??
-    (settings.openRouterApiKeyRemoved
-      ? undefined
-      : process.env.OPENROUTER_API_KEY?.trim() || undefined);
+  const sarvamKey = await resolveApiKey({
+    encryptedKey: settings.encryptedSarvamApiKey,
+    environmentKey: process.env.SARVAM_API_SUBSCRIPTION_KEY,
+    removed: settings.sarvamApiKeyRemoved ?? false,
+    secureStorageAvailable,
+    decrypt: decryptStoredKey,
+    encrypt: encryptStoredKey,
+  });
+  const openRouterKey = await resolveApiKey({
+    encryptedKey: settings.encryptedOpenRouterApiKey,
+    environmentKey: process.env.OPENROUTER_API_KEY,
+    removed: settings.openRouterApiKeyRemoved ?? false,
+    secureStorageAvailable,
+    decrypt: decryptStoredKey,
+    encrypt: encryptStoredKey,
+  });
+  activeSubscriptionKey = sarvamKey.key;
+  activeOpenRouterApiKey = openRouterKey.key;
 
-  const reEncryptedSettings: Parameters<
+  const encryptedSettings: Parameters<
     typeof stateStore.updateSettings
   >[0] = {};
-  if (sarvamKey?.shouldReEncrypt) {
-    const encrypted = await safeStorage.encryptStringAsync(sarvamKey.key);
-    reEncryptedSettings.encryptedSarvamApiKey = encrypted.toString('base64');
+  if (sarvamKey.encryptedKeyToPersist) {
+    encryptedSettings.encryptedSarvamApiKey = sarvamKey.encryptedKeyToPersist;
   }
-  if (openRouterKey?.shouldReEncrypt) {
-    const encrypted = await safeStorage.encryptStringAsync(openRouterKey.key);
-    reEncryptedSettings.encryptedOpenRouterApiKey = encrypted.toString('base64');
+  if (openRouterKey.encryptedKeyToPersist) {
+    encryptedSettings.encryptedOpenRouterApiKey =
+      openRouterKey.encryptedKeyToPersist;
   }
-  if (Object.keys(reEncryptedSettings).length > 0) {
-    await stateStore.updateSettings(reEncryptedSettings);
+  if (Object.keys(encryptedSettings).length > 0) {
+    await stateStore.updateSettings(encryptedSettings);
   }
 };
 
