@@ -29,6 +29,7 @@ size at runtime.
 - the configured modifier shortcut;
 - Automatic Paste preference;
 - Transcript Refinement preference;
+- the selected OpenRouter refinement model;
 - encrypted Sarvam and OpenRouter API key payloads or explicit removal markers.
 
 Audio and Partial Transcripts are never stored. The renderer receives only whether a key is configured, never the key itself.
@@ -39,7 +40,7 @@ Humm uses Electron `safeStorage` asynchronous encryption. Linux `basic_text` is 
 
 ## Transcript Refinement
 
-When Transcript Refinement is enabled and an OpenRouter key is configured, main sends only non-empty Final Transcript text to `nvidia/nemotron-3.5-lightning:free` through OpenRouter's Chat Completions endpoint. Reasoning is disabled and the request has an eight-second deadline. Disabling Refinement bypasses OpenRouter and immediately returns the raw Final Transcript. Empty, failed, timed-out, malformed, or suspiciously expanded responses also fall back to raw text. Main-process terminal logs report refinement start, completion metadata, skips, and fallback reasons without logging speech content or credentials.
+When Transcript Refinement is enabled and an OpenRouter key is configured, main sends only non-empty Final Transcript text to the user's selected OpenRouter model through the Chat Completions endpoint. `nvidia/nemotron-3.5-lightning:free` is the default. The conditional typeahead loads OpenRouter's current text-capable catalog through validated main-process IPC, caches it for the process lifetime, and keeps manual model-ID entry available if the catalog is unreachable. Reasoning is disabled and the request has an eight-second deadline. Disabling Refinement bypasses OpenRouter and immediately returns the raw Final Transcript. Empty, failed, timed-out, malformed, or suspiciously expanded responses also fall back to raw text. Main-process terminal logs report refinement start, completion metadata, skips, and fallback reasons without logging speech content or credentials.
 
 Refinement completes before the successful update reaches the overlay, Clipboard Delivery, Automatic Paste, or Transcript Ledger. This keeps every successful consumer on one authoritative text value. Audio and Partial Transcripts never cross the OpenRouter boundary.
 

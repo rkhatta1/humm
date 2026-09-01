@@ -14,6 +14,8 @@ import { APP_IPC_CHANNELS } from './app-contract';
 
 const hummBridge: HummBridge = Object.freeze({
   getAppSnapshot: () => ipcRenderer.invoke(APP_IPC_CHANNELS.getSnapshot),
+  listOpenRouterModels: () =>
+    ipcRenderer.invoke(APP_IPC_CHANNELS.listOpenRouterModels),
   saveSettings: (command) =>
     ipcRenderer.invoke(APP_IPC_CHANNELS.saveSettings, command),
   deleteTranscript: (id) =>

@@ -1,5 +1,6 @@
+import { DEFAULT_TRANSCRIPT_REFINEMENT_MODEL } from '../app-contract.ts';
+
 const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
-const OPENROUTER_MODEL = 'nvidia/nemotron-3.5-lightning:free';
 const REFINEMENT_TIMEOUT_MS = 8_000;
 
 const SYSTEM_PROMPT = `Edit dictated text. Output only the edited text—no labels, quotes, wrappers, or commentary.
@@ -37,6 +38,7 @@ type TranscriptRefinementOptions = {
   enabled?: boolean;
   fetch?: typeof fetch;
   logger?: RefinementLogger;
+  model?: string;
   now?: () => number;
   timeoutMs?: number;
 };
@@ -79,6 +81,7 @@ export const refineTranscript = async (
   }
 
   const now = options.now ?? (() => performance.now());
+  const model = options.model ?? DEFAULT_TRANSCRIPT_REFINEMENT_MODEL;
   const startedAt = now();
   const duration = () => Math.max(0, Math.round(now() - startedAt));
   const fallback = (reason: string, detail = '') => {
@@ -88,7 +91,7 @@ export const refineTranscript = async (
     return raw;
   };
 
-  logger.info(`[Humm][refinement] started model=${OPENROUTER_MODEL}`);
+  logger.info(`[Humm][refinement] started model=${model}`);
 
   try {
     const response = await (options.fetch ?? fetch)(OPENROUTER_ENDPOINT, {
@@ -99,7 +102,7 @@ export const refineTranscript = async (
         'X-OpenRouter-Title': 'Humm',
       },
       body: JSON.stringify({
-        model: OPENROUTER_MODEL,
+        model,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           {
@@ -128,7 +131,7 @@ export const refineTranscript = async (
         ? JSON.stringify(result.provider)
         : 'unknown';
     const responseModel =
-      typeof result.model === 'string' ? result.model : OPENROUTER_MODEL;
+      typeof result.model === 'string' ? result.model : model;
     logger.info(
       `[Humm][refinement] completed model=${responseModel} provider=${provider} promptTokens=${tokenCount(result.usage?.prompt_tokens)} completionTokens=${tokenCount(result.usage?.completion_tokens)} totalTokens=${tokenCount(result.usage?.total_tokens)} durationMs=${duration()}`,
     );

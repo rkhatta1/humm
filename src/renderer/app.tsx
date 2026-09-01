@@ -9,6 +9,7 @@ import {
 
 import type {
   AppSnapshot,
+  OpenRouterModelOption,
   TranscriptHistoryEntry,
 } from '../app-contract';
 import { parseShortcut, shortcutFromKeyboardInput } from '../shortcut';
@@ -214,6 +215,12 @@ export const HummApp = () => {
   const [openRouterApiKey, setOpenRouterApiKey] = useState('');
   const [removeOpenRouterApiKey, setRemoveOpenRouterApiKey] = useState(false);
   const [showOpenRouterApiKey, setShowOpenRouterApiKey] = useState(false);
+  const [openRouterModels, setOpenRouterModels] = useState<
+    OpenRouterModelOption[]
+  >([]);
+  const [modelCatalogStatus, setModelCatalogStatus] = useState<
+    'idle' | 'loading' | 'loaded' | 'failed'
+  >('idle');
   const [recordingShortcut, setRecordingShortcut] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -240,6 +247,23 @@ export const HummApp = () => {
       unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      !draft?.transcriptRefinementEnabled ||
+      modelCatalogStatus !== 'idle'
+    ) {
+      return;
+    }
+    setModelCatalogStatus('loading');
+    void window.humm.listOpenRouterModels().then(
+      (models) => {
+        setOpenRouterModels(models);
+        setModelCatalogStatus('loaded');
+      },
+      () => setModelCatalogStatus('failed'),
+    );
+  }, [draft?.transcriptRefinementEnabled, modelCatalogStatus]);
 
   const updateDraft = (change: Partial<DraftSettings>) => {
     setDraft((current) => (current ? { ...current, ...change } : current));
@@ -269,6 +293,7 @@ export const HummApp = () => {
         shortcut: draft.shortcut,
         autoPaste: draft.autoPaste,
         transcriptRefinementEnabled: draft.transcriptRefinementEnabled,
+        transcriptRefinementModel: draft.transcriptRefinementModel,
         ...(apiKey.trim() ? { sarvamApiKey: apiKey.trim() } : {}),
         ...(removeApiKey ? { removeSarvamApiKey: true } : {}),
         ...(openRouterApiKey.trim()
@@ -449,6 +474,45 @@ export const HummApp = () => {
                 <span aria-hidden="true" />
               </label>
             </div>
+
+            {draft.transcriptRefinementEnabled ? (
+              <div className="setting-block">
+                <label htmlFor="transcript-refinement-model">
+                  Cleanup model
+                </label>
+                <input
+                  autoComplete="off"
+                  className="model-selector"
+                  id="transcript-refinement-model"
+                  list="openrouter-models"
+                  onChange={(event) =>
+                    updateDraft({
+                      transcriptRefinementModel: event.target.value,
+                    })
+                  }
+                  placeholder="Search OpenRouter models"
+                  spellCheck={false}
+                  type="text"
+                  value={draft.transcriptRefinementModel}
+                />
+                <datalist id="openrouter-models">
+                  {openRouterModels.map((model) => (
+                    <option
+                      key={model.id}
+                      label={`${model.name}${model.free ? ' · Free' : ''}`}
+                      value={model.id}
+                    />
+                  ))}
+                </datalist>
+                <p>
+                  {modelCatalogStatus === 'loading'
+                    ? 'Loading compatible text models from OpenRouter…'
+                    : modelCatalogStatus === 'failed'
+                      ? 'Could not load the catalog. Enter an OpenRouter model ID.'
+                      : `${openRouterModels.length} compatible text models. Free models appear first.`}
+                </p>
+              </div>
+            ) : null}
 
             <div className="setting-block">
               <label htmlFor="openrouter-key">OpenRouter API key</label>

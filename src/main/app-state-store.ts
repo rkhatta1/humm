@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import {
   DEFAULT_APP_SETTINGS,
+  isOpenRouterModelId,
   type TranscriptHistoryEntry,
 } from '../app-contract.ts';
 import { parseShortcut } from '../shortcut.ts';
@@ -14,6 +15,7 @@ type StoredSettings = {
   shortcut: string;
   autoPaste: boolean;
   transcriptRefinementEnabled: boolean;
+  transcriptRefinementModel: string;
   encryptedSarvamApiKey?: string;
   sarvamApiKeyRemoved?: boolean;
   encryptedOpenRouterApiKey?: string;
@@ -66,6 +68,10 @@ const parseStoredState = (value: unknown): StoredState => {
       autoPaste: settings.autoPaste === true,
       transcriptRefinementEnabled:
         settings.transcriptRefinementEnabled !== false,
+      transcriptRefinementModel:
+        isOpenRouterModelId(settings.transcriptRefinementModel)
+          ? settings.transcriptRefinementModel
+          : DEFAULT_APP_SETTINGS.transcriptRefinementModel,
       ...(typeof settings.encryptedSarvamApiKey === 'string'
         ? { encryptedSarvamApiKey: settings.encryptedSarvamApiKey }
         : {}),

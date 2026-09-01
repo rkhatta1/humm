@@ -2,7 +2,10 @@ import type { AppSettingsSnapshot } from '../app-contract';
 
 export type DraftSettings = Pick<
   AppSettingsSnapshot,
-  'shortcut' | 'autoPaste' | 'transcriptRefinementEnabled'
+  | 'shortcut'
+  | 'autoPaste'
+  | 'transcriptRefinementEnabled'
+  | 'transcriptRefinementModel'
 >;
 
 export const mergeSettingsDraft = (

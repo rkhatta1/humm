@@ -16,7 +16,7 @@ optional.
 - global configurable press-and-hold shortcut;
 - live Dictation overlay with Listening, Processing, Success, and Failure states;
 - clipboard delivery and opt-in Automatic Paste;
-- toggleable OpenRouter-powered Transcript Refinement with raw-text fallback;
+- toggleable OpenRouter-powered Transcript Refinement with a searchable model picker and raw-text fallback;
 - local transcript history with copy/delete controls;
 - encrypted Sarvam and OpenRouter API key storage when the desktop keyring is available;
 - background operation with a top-bar tray menu for **Open Humm** and **Quit**.

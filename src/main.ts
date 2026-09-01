@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 import {
   APP_IPC_CHANNELS,
   DEFAULT_APP_SETTINGS,
+  isOpenRouterModelId,
   type AppSnapshot,
   type SaveSettingsCommand,
   type SaveSettingsResult,
@@ -33,6 +34,7 @@ import {
   type DictationUpdate,
 } from './main/dictation-session';
 import { getOverlayBounds } from './main/overlay-window';
+import { listOpenRouterModels } from './main/openrouter-models';
 import {
   createSecurityPolicy,
   getDictationReadiness,
@@ -73,6 +75,8 @@ let secureStorageAvailable = false;
 let autoPasteEnabled = false;
 let transcriptRefinementEnabled: boolean =
   DEFAULT_APP_SETTINGS.transcriptRefinementEnabled;
+let transcriptRefinementModel: string =
+  DEFAULT_APP_SETTINGS.transcriptRefinementModel;
 let automaticPaste: AutomaticPaste | undefined;
 let isQuitting = false;
 
@@ -168,6 +172,7 @@ const buildAppSnapshot = (): AppSnapshot => {
       autoPaste: stored.settings.autoPaste,
       transcriptRefinementEnabled:
         stored.settings.transcriptRefinementEnabled,
+      transcriptRefinementModel: stored.settings.transcriptRefinementModel,
       sarvamApiKeyConfigured: Boolean(activeSubscriptionKey),
       sarvamApiKeyStoredSecurely: Boolean(
         stored.settings.encryptedSarvamApiKey,
@@ -236,6 +241,7 @@ const parseSettingsCommand = (value: unknown): SaveSettingsCommand => {
           'shortcut',
           'autoPaste',
           'transcriptRefinementEnabled',
+          'transcriptRefinementModel',
           'sarvamApiKey',
           'removeSarvamApiKey',
           'openRouterApiKey',
@@ -245,6 +251,7 @@ const parseSettingsCommand = (value: unknown): SaveSettingsCommand => {
     typeof value.shortcut !== 'string' ||
     typeof value.autoPaste !== 'boolean' ||
     typeof value.transcriptRefinementEnabled !== 'boolean' ||
+    typeof value.transcriptRefinementModel !== 'string' ||
     ('sarvamApiKey' in value && typeof value.sarvamApiKey !== 'string') ||
     ('removeSarvamApiKey' in value &&
       typeof value.removeSarvamApiKey !== 'boolean') ||
@@ -257,6 +264,10 @@ const parseSettingsCommand = (value: unknown): SaveSettingsCommand => {
   }
   const shortcut = parseShortcut(value.shortcut);
   if (!shortcut) throw new Error('Use a modifier and one supported key');
+  const transcriptRefinementModel = value.transcriptRefinementModel.trim();
+  if (!isOpenRouterModelId(transcriptRefinementModel)) {
+    throw new Error('Choose a valid OpenRouter model');
+  }
   const sarvamApiKey =
     typeof value.sarvamApiKey === 'string'
       ? value.sarvamApiKey.trim()
@@ -275,6 +286,7 @@ const parseSettingsCommand = (value: unknown): SaveSettingsCommand => {
     shortcut: shortcut.canonical,
     autoPaste: value.autoPaste,
     transcriptRefinementEnabled: value.transcriptRefinementEnabled,
+    transcriptRefinementModel,
     ...(sarvamApiKey ? { sarvamApiKey } : {}),
     ...(value.removeSarvamApiKey ? { removeSarvamApiKey: true } : {}),
     ...(openRouterApiKey ? { openRouterApiKey } : {}),
@@ -296,6 +308,7 @@ const saveSettings = async (
     shortcut: command.shortcut,
     autoPaste: autoPasteReady,
     transcriptRefinementEnabled: command.transcriptRefinementEnabled,
+    transcriptRefinementModel: command.transcriptRefinementModel,
   };
 
   if (command.removeSarvamApiKey) {
@@ -328,6 +341,7 @@ const saveSettings = async (
 
   await stateStore.updateSettings(storedSettings);
   transcriptRefinementEnabled = command.transcriptRefinementEnabled;
+  transcriptRefinementModel = command.transcriptRefinementModel;
   if (previous.shortcut !== command.shortcut) {
     restartShortcutClient(command.shortcut);
   }
@@ -340,6 +354,12 @@ const registerAppIpc = () => {
     assertAppRenderer(event);
     if (args.length !== 0) throw new Error('Malformed snapshot message');
     return buildAppSnapshot();
+  });
+
+  ipcMain.handle(APP_IPC_CHANNELS.listOpenRouterModels, (event, ...args) => {
+    assertAppRenderer(event);
+    if (args.length !== 0) throw new Error('Malformed model catalog message');
+    return listOpenRouterModels();
   });
 
   ipcMain.handle(APP_IPC_CHANNELS.saveSettings, async (event, ...args) => {
@@ -503,7 +523,10 @@ const deliverCompletedDictation = async (
   const finalTranscript = await refineTranscript(
     rawTranscript,
     activeOpenRouterApiKey,
-    { enabled: transcriptRefinementEnabled },
+    {
+      enabled: transcriptRefinementEnabled,
+      model: transcriptRefinementModel,
+    },
   );
   if (
     isQuitting ||
@@ -775,6 +798,8 @@ const bootstrap = async () => {
   );
   transcriptRefinementEnabled =
     stateStore.snapshot().settings.transcriptRefinementEnabled;
+  transcriptRefinementModel =
+    stateStore.snapshot().settings.transcriptRefinementModel;
   await initializeSecureStorage();
   await applyAutoPaste(stateStore.snapshot().settings.autoPaste);
   if (stateStore.snapshot().settings.autoPaste !== autoPasteEnabled) {
