@@ -219,24 +219,11 @@ const paste = () => {
 };
 
 const respond = (id, status) => print(JSON.stringify({ id, status }));
-const readLine = () =>
-  new Promise((resolve, reject) => {
-    input.read_line_async(
-      GLib.PRIORITY_DEFAULT,
-      null,
-      (stream, result) => {
-        try {
-          const [bytes] = stream.read_line_finish(result);
-          resolve(bytes);
-        } catch (error) {
-          reject(error);
-        }
-      },
-    );
-  });
 
 while (true) {
-  const bytes = await readLine();
+  // GJS 1.80 busy-spins while an async stdin read is pending. This helper is
+  // dedicated to this command pipe, so a blocking read is the correct wait.
+  const [bytes] = input.read_line(null);
   if (bytes === null) break;
   const line = decoder.decode(bytes);
 

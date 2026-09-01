@@ -13,8 +13,11 @@ const HISTORY_LIMIT = 100;
 type StoredSettings = {
   shortcut: string;
   autoPaste: boolean;
+  transcriptRefinementEnabled: boolean;
   encryptedSarvamApiKey?: string;
   sarvamApiKeyRemoved?: boolean;
+  encryptedOpenRouterApiKey?: string;
+  openRouterApiKeyRemoved?: boolean;
 };
 
 type StoredState = {
@@ -61,11 +64,19 @@ const parseStoredState = (value: unknown): StoredState => {
     settings: {
       shortcut,
       autoPaste: settings.autoPaste === true,
+      transcriptRefinementEnabled:
+        settings.transcriptRefinementEnabled !== false,
       ...(typeof settings.encryptedSarvamApiKey === 'string'
         ? { encryptedSarvamApiKey: settings.encryptedSarvamApiKey }
         : {}),
       ...(settings.sarvamApiKeyRemoved === true
         ? { sarvamApiKeyRemoved: true }
+        : {}),
+      ...(typeof settings.encryptedOpenRouterApiKey === 'string'
+        ? { encryptedOpenRouterApiKey: settings.encryptedOpenRouterApiKey }
+        : {}),
+      ...(settings.openRouterApiKeyRemoved === true
+        ? { openRouterApiKeyRemoved: true }
         : {}),
     },
   };
@@ -128,6 +139,12 @@ export class AppStateStore {
       }
       if (settings.sarvamApiKeyRemoved) {
         delete state.settings.encryptedSarvamApiKey;
+      }
+      if (settings.encryptedOpenRouterApiKey) {
+        delete state.settings.openRouterApiKeyRemoved;
+      }
+      if (settings.openRouterApiKeyRemoved) {
+        delete state.settings.encryptedOpenRouterApiKey;
       }
     });
   }

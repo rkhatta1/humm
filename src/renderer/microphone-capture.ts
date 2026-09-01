@@ -2,6 +2,7 @@ import pcmCaptureWorkletUrl from '../pcm-capture-worklet.ts?worker&url';
 
 import { PCM_CHUNK_BYTES } from '../audio/pcm';
 import type { DictationAudio } from '../dictation-contract';
+import { MicrophoneRuntime } from './microphone-runtime';
 
 type MicrophoneCaptureOptions = {
   dictationId: string;
@@ -13,10 +14,14 @@ const stopTracks = (stream: MediaStream) => {
   for (const track of stream.getTracks()) track.stop();
 };
 
+export const microphoneRuntime = new MicrophoneRuntime<AudioContext>({
+  createContext: () => new AudioContext({ latencyHint: 'interactive' }),
+  moduleUrl: pcmCaptureWorkletUrl,
+});
+
 export class MicrophoneCapture {
   private readonly options: MicrophoneCaptureOptions;
   private stream: MediaStream | undefined;
-  private context: AudioContext | undefined;
   private source: MediaStreamAudioSourceNode | undefined;
   private worklet: AudioWorkletNode | undefined;
   private sink: GainNode | undefined;
@@ -28,6 +33,8 @@ export class MicrophoneCapture {
   }
 
   async start() {
+    const startedAt = performance.now();
+    let stage = 'media';
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -45,12 +52,14 @@ export class MicrophoneCapture {
       }
 
       this.stream = stream;
-      const context = new AudioContext({ latencyHint: 'interactive' });
-      this.context = context;
-      await context.audioWorklet.addModule(pcmCaptureWorkletUrl);
+      const mediaReadyAt = performance.now();
+      stage = 'runtime';
+      const context = await microphoneRuntime.prepare();
+      const runtimeReadyAt = performance.now();
 
       if (this.stopped) return;
 
+      stage = 'graph';
       const source = context.createMediaStreamSource(stream);
       const worklet = new AudioWorkletNode(context, 'humm-pcm-capture', {
         numberOfInputs: 1,
@@ -82,8 +91,16 @@ export class MicrophoneCapture {
       worklet.onprocessorerror = () => this.fail();
 
       source.connect(worklet).connect(sink).connect(context.destination);
+      stage = 'resume';
       await context.resume();
+      const readyAt = performance.now();
+      console.info(
+        `[Humm][capture] ready mediaMs=${Math.round(mediaReadyAt - startedAt)} runtimeMs=${Math.round(runtimeReadyAt - mediaReadyAt)} graphMs=${Math.round(readyAt - runtimeReadyAt)} totalMs=${Math.round(readyAt - startedAt)}`,
+      );
     } catch {
+      console.warn(
+        `[Humm][capture] failed stage=${stage} durationMs=${Math.round(performance.now() - startedAt)}`,
+      );
       this.fail();
     }
   }
@@ -100,7 +117,6 @@ export class MicrophoneCapture {
     this.source?.disconnect();
     this.sink?.disconnect();
     if (this.stream) stopTracks(this.stream);
-    if (this.context) void this.context.close().catch(() => undefined);
   }
 
   private fail() {

@@ -14,7 +14,7 @@ Linux desktop users who dictate frequently while focused in other applications. 
 
 ## Product Purpose
 
-Humm turns a deliberate global hold into ephemeral speech transcription, Clipboard Delivery, and optional Automatic Paste. Successful Final Transcripts remain in a small local ledger for later recovery. Success means the user can dictate without leaving their current task or managing a persistent application window.
+Humm turns a deliberate global hold into ephemeral speech transcription, optional Transcript Refinement, Clipboard Delivery, and optional Automatic Paste. Successful Final Transcripts remain in a small local ledger for later recovery. Success means the user can dictate without leaving their current task or managing a persistent application window.
 
 ## Positioning
 
@@ -35,6 +35,7 @@ Not a persistent dashboard, oversized voice assistant, decorative audio visualiz
 - Preserve the user's focus and current application context.
 - Use motion to explain state changes, never as decoration.
 - Keep configuration and local history in one infrequently visited app surface, separate from the daily Dictation overlay.
+- Let users disable Transcript Refinement when delivery speed matters more than cleanup quality.
 
 ## Accessibility & Inclusion
 

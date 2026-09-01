@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -11,6 +12,10 @@ import type {
   TranscriptHistoryEntry,
 } from '../app-contract';
 import { parseShortcut, shortcutFromKeyboardInput } from '../shortcut';
+import {
+  mergeSettingsDraft,
+  type DraftSettings,
+} from './app-snapshot-sync';
 
 const formatTime = (createdAt: string) =>
   new Intl.DateTimeFormat(undefined, {
@@ -78,10 +83,127 @@ const EyeIcon = ({ hidden }: { hidden: boolean }) => (
   </svg>
 );
 
-type DraftSettings = {
-  shortcut: string;
-  autoPaste: boolean;
-};
+const HistoryPanel = memo(
+  ({
+    history,
+    onSnapshot,
+  }: {
+    history: TranscriptHistoryEntry[];
+    onSnapshot: (snapshot: AppSnapshot) => void;
+  }) => {
+    const [copiedId, setCopiedId] = useState<string>();
+    const clearDialog = useRef<HTMLDialogElement>(null);
+    const groups = useMemo(() => groupHistory(history), [history]);
+
+    const copyTranscript = async (id: string) => {
+      await window.humm.copyTranscript(id);
+      setCopiedId(id);
+      window.setTimeout(
+        () =>
+          setCopiedId((current) => (current === id ? undefined : current)),
+        1_200,
+      );
+    };
+
+    const clearHistory = async () => {
+      onSnapshot(await window.humm.clearTranscriptHistory());
+      clearDialog.current?.close();
+    };
+
+    return (
+      <section aria-labelledby="history-title" className="history-panel">
+        <header className="section-heading">
+          <div>
+            <p className="eyebrow">Transcript ledger</p>
+            <h1 id="history-title">History</h1>
+          </div>
+          <button
+            className="text-button text-button--danger"
+            disabled={history.length === 0}
+            onClick={() => clearDialog.current?.showModal()}
+            type="button"
+          >
+            Clear all
+          </button>
+        </header>
+
+        <div className="history-scroll">
+          {groups.length === 0 ? (
+            <div className="empty-state">
+              <WaveMark />
+              <h2>No dictations yet</h2>
+              <p>Your completed transcripts will appear here.</p>
+            </div>
+          ) : (
+            groups.map(([label, entries]) => (
+              <section className="history-group" key={label}>
+                <h2>{label}</h2>
+                {entries.map((entry) => (
+                  <article className="history-row" key={entry.id}>
+                    <time dateTime={entry.createdAt}>
+                      {formatTime(entry.createdAt)}
+                    </time>
+                    <p>{entry.text}</p>
+                    <div className="row-actions">
+                      <button
+                        aria-label={
+                          copiedId === entry.id ? 'Copied' : 'Copy transcript'
+                        }
+                        className="icon-button"
+                        onClick={() => void copyTranscript(entry.id)}
+                        type="button"
+                      >
+                        {copiedId === entry.id ? <CheckIcon /> : <CopyIcon />}
+                      </button>
+                      <button
+                        aria-label="Delete transcript"
+                        className="icon-button icon-button--danger"
+                        onClick={() =>
+                          void window.humm
+                            .deleteTranscript(entry.id)
+                            .then(onSnapshot)
+                        }
+                        type="button"
+                      >
+                        <TrashIcon />
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </section>
+            ))
+          )}
+        </div>
+        <footer className="history-footer">
+          {history.length} {history.length === 1 ? 'entry' : 'entries'} · latest
+          100
+        </footer>
+
+        <dialog className="confirm-dialog" ref={clearDialog}>
+          <form method="dialog">
+            <h2>Clear transcript history?</h2>
+            <p>This permanently removes all {history.length} local entries.</p>
+            <div>
+              <button className="secondary-button" value="cancel">
+                Cancel
+              </button>
+              <button
+                className="danger-button"
+                onClick={(event) => {
+                  event.preventDefault();
+                  void clearHistory();
+                }}
+                value="confirm"
+              >
+                Clear history
+              </button>
+            </div>
+          </form>
+        </dialog>
+      </section>
+    );
+  },
+);
 
 export const HummApp = () => {
   const [snapshot, setSnapshot] = useState<AppSnapshot>();
@@ -89,37 +211,39 @@ export const HummApp = () => {
   const [apiKey, setApiKey] = useState('');
   const [removeApiKey, setRemoveApiKey] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
+  const [openRouterApiKey, setOpenRouterApiKey] = useState('');
+  const [removeOpenRouterApiKey, setRemoveOpenRouterApiKey] = useState(false);
+  const [showOpenRouterApiKey, setShowOpenRouterApiKey] = useState(false);
   const [recordingShortcut, setRecordingShortcut] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
-  const [copiedId, setCopiedId] = useState<string>();
-  const clearDialog = useRef<HTMLDialogElement>(null);
+  const dirtyRef = useRef(false);
 
   useEffect(() => {
     let active = true;
+    const acceptSnapshot = (next: AppSnapshot) => {
+      setSnapshot(next);
+      setDraft((current) =>
+        mergeSettingsDraft(current, next.settings, dirtyRef.current),
+      );
+    };
     void window.humm.getAppSnapshot().then((next) => {
       if (!active) return;
-      setSnapshot(next);
-      setDraft(next.settings);
+      acceptSnapshot(next);
     });
     const unsubscribe = window.humm.onAppSnapshotChanged((next) => {
-      setSnapshot(next);
-      if (!dirty) setDraft(next.settings);
+      acceptSnapshot(next);
     });
     return () => {
       active = false;
       unsubscribe();
     };
-  }, [dirty]);
-
-  const groups = useMemo(
-    () => groupHistory(snapshot?.history ?? []),
-    [snapshot?.history],
-  );
+  }, []);
 
   const updateDraft = (change: Partial<DraftSettings>) => {
     setDraft((current) => (current ? { ...current, ...change } : current));
+    dirtyRef.current = true;
     setDirty(true);
     setFeedback('');
   };
@@ -136,21 +260,6 @@ export const HummApp = () => {
     setRecordingShortcut(false);
   };
 
-  const copyTranscript = async (id: string) => {
-    await window.humm.copyTranscript(id);
-    setCopiedId(id);
-    window.setTimeout(() => setCopiedId((current) => (current === id ? undefined : current)), 1_200);
-  };
-
-  const deleteTranscript = async (id: string) => {
-    setSnapshot(await window.humm.deleteTranscript(id));
-  };
-
-  const clearHistory = async () => {
-    setSnapshot(await window.humm.clearTranscriptHistory());
-    clearDialog.current?.close();
-  };
-
   const save = async () => {
     if (!draft || saving) return;
     setSaving(true);
@@ -159,20 +268,30 @@ export const HummApp = () => {
       const result = await window.humm.saveSettings({
         shortcut: draft.shortcut,
         autoPaste: draft.autoPaste,
+        transcriptRefinementEnabled: draft.transcriptRefinementEnabled,
         ...(apiKey.trim() ? { sarvamApiKey: apiKey.trim() } : {}),
         ...(removeApiKey ? { removeSarvamApiKey: true } : {}),
+        ...(openRouterApiKey.trim()
+          ? { openRouterApiKey: openRouterApiKey.trim() }
+          : {}),
+        ...(removeOpenRouterApiKey
+          ? { removeOpenRouterApiKey: true }
+          : {}),
       });
+      dirtyRef.current = false;
       setSnapshot(result.snapshot);
       setDraft(result.snapshot.settings);
       setApiKey('');
       setRemoveApiKey(false);
+      setOpenRouterApiKey('');
+      setRemoveOpenRouterApiKey(false);
       setDirty(false);
       setFeedback(
         result.status === 'saved'
           ? 'Changes saved.'
           : result.status === 'auto-paste-unavailable'
             ? 'Saved. Automatic paste is unavailable in this session.'
-            : 'Saved, except the API key. Secure key storage is unavailable.',
+            : 'Saved, except API keys. Secure key storage is unavailable.',
       );
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : 'Could not save changes.');
@@ -187,75 +306,24 @@ export const HummApp = () => {
 
   const shortcutDisplay = parseShortcut(draft.shortcut)?.display ?? draft.shortcut;
   const keyConfigured = snapshot.settings.sarvamApiKeyConfigured && !removeApiKey;
-  const saveDisabled = !dirty && !apiKey.trim() && !removeApiKey;
+  const openRouterKeyConfigured =
+    snapshot.settings.openRouterApiKeyConfigured && !removeOpenRouterApiKey;
+  const saveDisabled =
+    !dirty &&
+    !apiKey.trim() &&
+    !removeApiKey &&
+    !openRouterApiKey.trim() &&
+    !removeOpenRouterApiKey;
 
   return (
     <main className="app-shell">
       <header className="app-header">
         <span className="app-brand"><WaveMark />Humm</span>
-        <span className="app-header__note">Dictation, kept local</span>
+        <span className="app-header__note">Local ledger · optional AI cleanup</span>
       </header>
 
       <div className="app-columns">
-        <section aria-labelledby="history-title" className="history-panel">
-          <header className="section-heading">
-            <div>
-              <p className="eyebrow">Transcript ledger</p>
-              <h1 id="history-title">History</h1>
-            </div>
-            <button
-              className="text-button text-button--danger"
-              disabled={snapshot.history.length === 0}
-              onClick={() => clearDialog.current?.showModal()}
-              type="button"
-            >
-              Clear all
-            </button>
-          </header>
-
-          <div className="history-scroll">
-            {groups.length === 0 ? (
-              <div className="empty-state">
-                <WaveMark />
-                <h2>No dictations yet</h2>
-                <p>Your completed transcripts will appear here.</p>
-              </div>
-            ) : (
-              groups.map(([label, entries]) => (
-                <section className="history-group" key={label}>
-                  <h2>{label}</h2>
-                  {entries.map((entry) => (
-                    <article className="history-row" key={entry.id}>
-                      <time dateTime={entry.createdAt}>{formatTime(entry.createdAt)}</time>
-                      <p>{entry.text}</p>
-                      <div className="row-actions">
-                        <button
-                          aria-label={copiedId === entry.id ? 'Copied' : 'Copy transcript'}
-                          className="icon-button"
-                          onClick={() => void copyTranscript(entry.id)}
-                          type="button"
-                        >
-                          {copiedId === entry.id ? <CheckIcon /> : <CopyIcon />}
-                        </button>
-                        <button
-                          aria-label="Delete transcript"
-                          className="icon-button icon-button--danger"
-                          onClick={() => void deleteTranscript(entry.id)}
-                          type="button"
-                        >
-                          <TrashIcon />
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </section>
-              ))
-            )}
-          </div>
-          <footer className="history-footer">
-            {snapshot.history.length} {snapshot.history.length === 1 ? 'entry' : 'entries'} · latest 100
-          </footer>
-        </section>
+        <HistoryPanel history={snapshot.history} onSnapshot={setSnapshot} />
 
         <section aria-labelledby="settings-title" className="settings-panel">
           <header className="section-heading">
@@ -312,6 +380,7 @@ export const HummApp = () => {
                   onChange={(event) => {
                     setApiKey(event.target.value);
                     setRemoveApiKey(false);
+                    dirtyRef.current = true;
                     setDirty(true);
                     setFeedback('');
                   }}
@@ -344,6 +413,7 @@ export const HummApp = () => {
                     onClick={() => {
                       setRemoveApiKey(true);
                       setApiKey('');
+                      dirtyRef.current = true;
                       setDirty(true);
                     }}
                     type="button"
@@ -352,6 +422,99 @@ export const HummApp = () => {
                   </button>
                 ) : null}
               </div>
+            </div>
+
+            <div className="setting-block setting-block--row">
+              <div>
+                <label htmlFor="transcript-refinement">
+                  Transcript cleanup
+                </label>
+                <p>
+                  {draft.transcriptRefinementEnabled
+                    ? 'Better formatting with a short OpenRouter delay.'
+                    : 'Fastest delivery with the raw transcript.'}
+                </p>
+              </div>
+              <label className="switch">
+                <input
+                  checked={draft.transcriptRefinementEnabled}
+                  id="transcript-refinement"
+                  onChange={(event) =>
+                    updateDraft({
+                      transcriptRefinementEnabled: event.target.checked,
+                    })
+                  }
+                  type="checkbox"
+                />
+                <span aria-hidden="true" />
+              </label>
+            </div>
+
+            <div className="setting-block">
+              <label htmlFor="openrouter-key">OpenRouter API key</label>
+              <div className="secret-field">
+                <input
+                  autoComplete="off"
+                  disabled={!snapshot.settings.secureStorageAvailable}
+                  id="openrouter-key"
+                  onChange={(event) => {
+                    setOpenRouterApiKey(event.target.value);
+                    setRemoveOpenRouterApiKey(false);
+                    dirtyRef.current = true;
+                    setDirty(true);
+                    setFeedback('');
+                  }}
+                  placeholder={
+                    openRouterKeyConfigured ? 'Configured' : 'Enter API key'
+                  }
+                  type={showOpenRouterApiKey ? 'text' : 'password'}
+                  value={openRouterApiKey}
+                />
+                <button
+                  aria-label={
+                    showOpenRouterApiKey
+                      ? 'Hide OpenRouter API key'
+                      : 'Show OpenRouter API key'
+                  }
+                  className="secret-toggle"
+                  onClick={() =>
+                    setShowOpenRouterApiKey((current) => !current)
+                  }
+                  type="button"
+                >
+                  <EyeIcon hidden={showOpenRouterApiKey} />
+                </button>
+              </div>
+              <div className="setting-help">
+                <p>
+                  {snapshot.settings.secureStorageAvailable
+                    ? openRouterKeyConfigured
+                      ? snapshot.settings.openRouterApiKeyStoredSecurely
+                        ? 'Stored with your desktop keyring.'
+                        : 'Configured from the local environment.'
+                      : 'Required for OpenRouter transcript cleanup.'
+                    : 'Secure key storage is unavailable on this desktop.'}
+                </p>
+                {openRouterKeyConfigured ? (
+                  <button
+                    className="text-button text-button--danger"
+                    onClick={() => {
+                      setRemoveOpenRouterApiKey(true);
+                      setOpenRouterApiKey('');
+                      dirtyRef.current = true;
+                      setDirty(true);
+                    }}
+                    type="button"
+                  >
+                    Remove key
+                  </button>
+                ) : null}
+              </div>
+              <p>
+                {draft.transcriptRefinementEnabled
+                  ? 'Final Transcript text is sent to OpenRouter for formatting. Audio and Partial Transcripts are never sent.'
+                  : 'Cleanup is off. Final Transcripts are delivered without contacting OpenRouter.'}
+              </p>
             </div>
           </div>
 
@@ -370,25 +533,6 @@ export const HummApp = () => {
         </section>
       </div>
 
-      <dialog className="confirm-dialog" ref={clearDialog}>
-        <form method="dialog">
-          <h2>Clear transcript history?</h2>
-          <p>This permanently removes all {snapshot.history.length} local entries.</p>
-          <div>
-            <button className="secondary-button" value="cancel">Cancel</button>
-            <button
-              className="danger-button"
-              onClick={(event) => {
-                event.preventDefault();
-                void clearHistory();
-              }}
-              value="confirm"
-            >
-              Clear history
-            </button>
-          </div>
-        </form>
-      </dialog>
     </main>
   );
 };

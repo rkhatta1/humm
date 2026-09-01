@@ -2,14 +2,18 @@
 
 ## Surfaces
 
-Electron owns two renderer windows from the same Vite entry:
+Electron owns two renderer windows from the same lightweight Vite entry. The
+entry dynamically imports a surface-specific module:
 
-- `?surface=overlay` is the non-interactive, always-on-top Dictation pill.
-- `?surface=app` is the interactive history and settings window.
+- `?surface=overlay` loads the non-interactive, always-on-top Dictation pill.
+- `?surface=app` loads the interactive history and settings window.
 
 Each window has an exact URL and `webContents` security policy. App IPC cannot be called by the overlay, and microphone IPC remains overlay-only.
 
 Closing the app window hides it. The tray opens it again; only tray **Quit** or an application quit event terminates Humm.
+While hidden, the app receives no Transcript Ledger snapshot broadcasts. Tray
+reopen sends one fresh snapshot, and an incoming snapshot never replaces an
+unsaved Settings draft.
 
 Linux tray support is pinned to Electron `43.5.0`, which fixes the upstream
 GNOME/Wayland StatusNotifierItem regression present in earlier Electron 43
@@ -23,13 +27,20 @@ size at runtime.
 - the latest 100 non-empty Final Transcripts;
 - the configured modifier shortcut;
 - Automatic Paste preference;
-- an encrypted Sarvam API key payload or an explicit removal marker.
+- Transcript Refinement preference;
+- encrypted Sarvam and OpenRouter API key payloads or explicit removal markers.
 
 Audio and Partial Transcripts are never stored. The renderer receives only whether a key is configured, never the key itself.
 
 ## Secure key storage
 
 Humm uses Electron `safeStorage` asynchronous encryption. Linux `basic_text` is rejected as insecure; when secure desktop key storage is unavailable, the UI disables key entry and leaves environment-based configuration unchanged.
+
+## Transcript Refinement
+
+When Transcript Refinement is enabled and an OpenRouter key is configured, main sends only non-empty Final Transcript text to `nvidia/nemotron-3.5-lightning:free` through OpenRouter's Chat Completions endpoint. Reasoning is disabled and the request has an eight-second deadline. Disabling Refinement bypasses OpenRouter and immediately returns the raw Final Transcript. Empty, failed, timed-out, malformed, or suspiciously expanded responses also fall back to raw text. Main-process terminal logs report refinement start, completion metadata, skips, and fallback reasons without logging speech content or credentials.
+
+Refinement completes before the successful update reaches the overlay, Clipboard Delivery, Automatic Paste, or Transcript Ledger. This keeps every successful consumer on one authoritative text value. Audio and Partial Transcripts never cross the OpenRouter boundary.
 
 ## Configurable shortcut protocol
 

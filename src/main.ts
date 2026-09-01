@@ -18,12 +18,14 @@ import { pathToFileURL } from 'node:url';
 
 import {
   APP_IPC_CHANNELS,
+  DEFAULT_APP_SETTINGS,
   type AppSnapshot,
   type SaveSettingsCommand,
   type SaveSettingsResult,
 } from './app-contract';
 import { HUMM_IPC_CHANNELS } from './dictation-contract';
 import { AppStateStore } from './main/app-state-store';
+import { SnapshotDelivery } from './main/app-snapshot-delivery';
 import { ClipboardDelivery } from './main/clipboard-delivery';
 import {
   DictationSession,
@@ -39,6 +41,7 @@ import { SarvamRealtimeTransport } from './main/sarvam-realtime-transport';
 import { ShortcutClearGate } from './main/shortcut-clear-gate';
 import { ShortcutDaemonClient } from './main/shortcut-daemon-client';
 import { createSystemClipboardWriter } from './main/system-clipboard-writer';
+import { refineTranscript } from './main/transcript-refinement';
 import { WaylandPortalPaste } from './main/wayland-portal-paste';
 import { parseShortcut } from './shortcut';
 
@@ -58,8 +61,11 @@ let activeDictation:
   | undefined;
 let activeShortcutClient: ShortcutDaemonClient | undefined;
 let activeSubscriptionKey: string | undefined;
+let activeOpenRouterApiKey: string | undefined;
 let secureStorageAvailable = false;
 let autoPasteEnabled = false;
+let transcriptRefinementEnabled: boolean =
+  DEFAULT_APP_SETTINGS.transcriptRefinementEnabled;
 let portalPaste: WaylandPortalPaste | undefined;
 let isQuitting = false;
 
@@ -150,18 +156,37 @@ const buildAppSnapshot = (): AppSnapshot => {
     settings: {
       shortcut: stored.settings.shortcut,
       autoPaste: stored.settings.autoPaste,
+      transcriptRefinementEnabled:
+        stored.settings.transcriptRefinementEnabled,
       sarvamApiKeyConfigured: Boolean(activeSubscriptionKey),
       sarvamApiKeyStoredSecurely: Boolean(
         stored.settings.encryptedSarvamApiKey,
+      ),
+      openRouterApiKeyConfigured: Boolean(activeOpenRouterApiKey),
+      openRouterApiKeyStoredSecurely: Boolean(
+        stored.settings.encryptedOpenRouterApiKey,
       ),
       secureStorageAvailable,
     },
   };
 };
 
+const snapshotDelivery = new SnapshotDelivery<AppSnapshot>({
+  getSnapshot: buildAppSnapshot,
+  getTarget: () => {
+    const window = appWindow;
+    if (!window) return undefined;
+    return {
+      isAvailable: () => !window.webContents.isDestroyed(),
+      isVisible: () => window.isVisible(),
+      send: (snapshot) =>
+        window.webContents.send(APP_IPC_CHANNELS.snapshotChanged, snapshot),
+    };
+  },
+});
+
 const broadcastSnapshot = () => {
-  if (!appWindow || appWindow.webContents.isDestroyed()) return;
-  appWindow.webContents.send(APP_IPC_CHANNELS.snapshotChanged, buildAppSnapshot());
+  snapshotDelivery.broadcast();
 };
 
 const restartShortcutClient = (shortcut: string) => {
@@ -198,15 +223,26 @@ const parseSettingsCommand = (value: unknown): SaveSettingsCommand => {
   if (
     Object.keys(value).some(
       (key) =>
-        !['shortcut', 'autoPaste', 'sarvamApiKey', 'removeSarvamApiKey'].includes(
-          key,
-        ),
+        ![
+          'shortcut',
+          'autoPaste',
+          'transcriptRefinementEnabled',
+          'sarvamApiKey',
+          'removeSarvamApiKey',
+          'openRouterApiKey',
+          'removeOpenRouterApiKey',
+        ].includes(key),
     ) ||
     typeof value.shortcut !== 'string' ||
     typeof value.autoPaste !== 'boolean' ||
+    typeof value.transcriptRefinementEnabled !== 'boolean' ||
     ('sarvamApiKey' in value && typeof value.sarvamApiKey !== 'string') ||
     ('removeSarvamApiKey' in value &&
-      typeof value.removeSarvamApiKey !== 'boolean')
+      typeof value.removeSarvamApiKey !== 'boolean') ||
+    ('openRouterApiKey' in value &&
+      typeof value.openRouterApiKey !== 'string') ||
+    ('removeOpenRouterApiKey' in value &&
+      typeof value.removeOpenRouterApiKey !== 'boolean')
   ) {
     throw new Error('Malformed settings message');
   }
@@ -219,11 +255,23 @@ const parseSettingsCommand = (value: unknown): SaveSettingsCommand => {
   if (sarvamApiKey && sarvamApiKey.length > 512) {
     throw new Error('Sarvam API key is too long');
   }
+  const openRouterApiKey =
+    typeof value.openRouterApiKey === 'string'
+      ? value.openRouterApiKey.trim()
+      : undefined;
+  if (openRouterApiKey && openRouterApiKey.length > 512) {
+    throw new Error('OpenRouter API key is too long');
+  }
   return {
     shortcut: shortcut.canonical,
     autoPaste: value.autoPaste,
+    transcriptRefinementEnabled: value.transcriptRefinementEnabled,
     ...(sarvamApiKey ? { sarvamApiKey } : {}),
     ...(value.removeSarvamApiKey ? { removeSarvamApiKey: true } : {}),
+    ...(openRouterApiKey ? { openRouterApiKey } : {}),
+    ...(value.removeOpenRouterApiKey
+      ? { removeOpenRouterApiKey: true }
+      : {}),
   };
 };
 
@@ -238,6 +286,7 @@ const saveSettings = async (
   const storedSettings: Parameters<typeof stateStore.updateSettings>[0] = {
     shortcut: command.shortcut,
     autoPaste: autoPasteReady,
+    transcriptRefinementEnabled: command.transcriptRefinementEnabled,
   };
 
   if (command.removeSarvamApiKey) {
@@ -253,16 +302,31 @@ const saveSettings = async (
     }
   }
 
+  if (command.removeOpenRouterApiKey) {
+    activeOpenRouterApiKey = undefined;
+    storedSettings.openRouterApiKeyRemoved = true;
+  } else if (command.openRouterApiKey) {
+    if (!secureStorageAvailable) {
+      status = 'secure-storage-unavailable';
+    } else {
+      const encrypted = await safeStorage.encryptStringAsync(
+        command.openRouterApiKey,
+      );
+      storedSettings.encryptedOpenRouterApiKey = encrypted.toString('base64');
+      activeOpenRouterApiKey = command.openRouterApiKey;
+    }
+  }
+
   await stateStore.updateSettings(storedSettings);
+  transcriptRefinementEnabled = command.transcriptRefinementEnabled;
   if (previous.shortcut !== command.shortcut) {
     restartShortcutClient(command.shortcut);
   }
   const snapshot = buildAppSnapshot();
-  broadcastSnapshot();
   return { snapshot, status };
 };
 
-const registerIpc = () => {
+const registerAppIpc = () => {
   ipcMain.handle(APP_IPC_CHANNELS.getSnapshot, (event, ...args) => {
     assertAppRenderer(event);
     if (args.length !== 0) throw new Error('Malformed snapshot message');
@@ -282,7 +346,6 @@ const registerIpc = () => {
     }
     await stateStore.deleteTranscript(args[0]);
     const snapshot = buildAppSnapshot();
-    broadcastSnapshot();
     return snapshot;
   });
 
@@ -293,7 +356,6 @@ const registerIpc = () => {
     }
     await stateStore.clearHistory();
     const snapshot = buildAppSnapshot();
-    broadcastSnapshot();
     return snapshot;
   });
 
@@ -306,94 +368,157 @@ const registerIpc = () => {
     if (!transcript) throw new Error('Transcript was not found');
     clipboard.writeText(transcript.text);
   });
+};
 
-  ipcMain.handle(HUMM_IPC_CHANNELS.getReadiness, (event, ...args) => {
-    assertOverlayRenderer(event);
-    if (args.length !== 0) throw new Error('Malformed readiness message');
-    return getDictationReadiness(activeSubscriptionKey);
+const handleSessionUpdate = (
+  update: DictationUpdate,
+  session: DictationSession,
+  sender: WebContents,
+) => {
+  if (
+    activeDictation?.session !== session ||
+    activeDictation.sender !== sender
+  ) {
+    return;
+  }
+  if (update.state === 'completed' && update.finalTranscript?.trim()) {
+    void deliverCompletedDictation(update, session, sender);
+    return;
+  }
+  if (!sender.isDestroyed()) {
+    sender.send(HUMM_IPC_CHANNELS.dictationUpdate, update);
+  }
+  void clipboardDelivery.accept(update, { autoPaste: autoPasteEnabled });
+  if (isTerminalUpdate(update)) activeDictation = undefined;
+};
+
+const getReadinessFromIpc = (
+  event: IpcMainInvokeEvent,
+  ...args: unknown[]
+) => {
+  assertOverlayRenderer(event);
+  if (args.length !== 0) throw new Error('Malformed readiness message');
+  return getDictationReadiness(activeSubscriptionKey);
+};
+
+const startDictationFromIpc = async (
+  event: IpcMainInvokeEvent,
+  ...args: unknown[]
+) => {
+  assertOverlayRenderer(event);
+  if (!overlaySecurityPolicy || args.length !== 1) {
+    throw new Error('Malformed Dictation message');
+  }
+  const { dictationId } = overlaySecurityPolicy.parseDictationMessage(args[0]);
+  if (activeDictation) throw new Error('A Dictation is already active');
+  if (!activeSubscriptionKey) throw new Error('Dictation is unavailable');
+
+  const sender = event.sender;
+  const session = new DictationSession({
+    dictationId,
+    transport: new SarvamRealtimeTransport(activeSubscriptionKey),
+    now: () => performance.now(),
+    onUpdate: (update) => handleSessionUpdate(update, session, sender),
   });
+  activeDictation = { session, sender };
+  await session.start();
+};
 
-  ipcMain.handle(HUMM_IPC_CHANNELS.startDictation, async (event, ...args) => {
+const stopDictationFromIpc = async (
+  event: IpcMainInvokeEvent,
+  ...args: unknown[]
+) => {
+  assertOverlayRenderer(event);
+  if (!overlaySecurityPolicy || args.length !== 1) {
+    throw new Error('Malformed Dictation message');
+  }
+  const current = activeDictation;
+  overlaySecurityPolicy.parseKnownDictationMessage(
+    args[0],
+    current?.session.dictationId,
+  );
+  await current?.session.stop();
+};
+
+const failDictationFromIpc = (
+  event: IpcMainInvokeEvent,
+  ...args: unknown[]
+) => {
+  assertOverlayRenderer(event);
+  if (!overlaySecurityPolicy || args.length !== 1) {
+    throw new Error('Malformed Dictation failure');
+  }
+  const current = activeDictation;
+  overlaySecurityPolicy.parseKnownFailureMessage(
+    args[0],
+    current?.session.dictationId,
+  );
+  current?.session.failCapture();
+};
+
+const acceptAudioFromIpc = (event: IpcMainEvent, ...args: unknown[]) => {
+  try {
+    if (!overlaySecurityPolicy || args.length !== 1) return;
     assertOverlayRenderer(event);
-    if (!overlaySecurityPolicy || args.length !== 1) {
-      throw new Error('Malformed Dictation message');
-    }
-    const { dictationId } = overlaySecurityPolicy.parseDictationMessage(args[0]);
-    if (activeDictation) throw new Error('A Dictation is already active');
-    if (!activeSubscriptionKey) throw new Error('Dictation is unavailable');
-
-    const sender = event.sender;
-    const session = new DictationSession({
-      dictationId,
-      transport: new SarvamRealtimeTransport(activeSubscriptionKey),
-      now: () => performance.now(),
-      onUpdate: (update) => {
-        if (
-          activeDictation?.session !== session ||
-          activeDictation.sender !== sender
-        ) {
-          return;
-        }
-        if (!sender.isDestroyed()) {
-          sender.send(HUMM_IPC_CHANNELS.dictationUpdate, update);
-        }
-        void clipboardDelivery.accept(update, { autoPaste: autoPasteEnabled });
-        if (update.state === 'completed' && update.finalTranscript?.trim()) {
-          void stateStore
-            ?.addTranscript({
-              id: update.dictationId,
-              text: update.finalTranscript.trim(),
-              createdAt: new Date().toISOString(),
-            })
-            .then(broadcastSnapshot);
-        }
-        if (isTerminalUpdate(update)) activeDictation = undefined;
-      },
-    });
-    activeDictation = { session, sender };
-    await session.start();
-  });
-
-  ipcMain.handle(HUMM_IPC_CHANNELS.stopDictation, async (event, ...args) => {
-    assertOverlayRenderer(event);
-    if (!overlaySecurityPolicy || args.length !== 1) {
-      throw new Error('Malformed Dictation message');
-    }
     const current = activeDictation;
-    overlaySecurityPolicy.parseKnownDictationMessage(
+    const audio = overlaySecurityPolicy.parseKnownAudioMessage(
       args[0],
       current?.session.dictationId,
     );
-    await current?.session.stop();
-  });
+    current?.session.acceptAudio(audio.sequence, new Uint8Array(audio.pcm));
+  } catch {
+    // Reject one-way audio without logging speech data or disrupting IPC.
+  }
+};
 
-  ipcMain.handle(HUMM_IPC_CHANNELS.failDictation, (event, ...args) => {
-    assertOverlayRenderer(event);
-    if (!overlaySecurityPolicy || args.length !== 1) {
-      throw new Error('Malformed Dictation failure');
-    }
-    const current = activeDictation;
-    overlaySecurityPolicy.parseKnownFailureMessage(
-      args[0],
-      current?.session.dictationId,
-    );
-    current?.session.failCapture();
-  });
+const registerDictationIpc = () => {
+  ipcMain.handle(HUMM_IPC_CHANNELS.getReadiness, getReadinessFromIpc);
+  ipcMain.handle(HUMM_IPC_CHANNELS.startDictation, startDictationFromIpc);
+  ipcMain.handle(HUMM_IPC_CHANNELS.stopDictation, stopDictationFromIpc);
+  ipcMain.handle(HUMM_IPC_CHANNELS.failDictation, failDictationFromIpc);
+  ipcMain.on(HUMM_IPC_CHANNELS.dictationAudio, acceptAudioFromIpc);
+};
 
-  ipcMain.on(HUMM_IPC_CHANNELS.dictationAudio, (event, ...args) => {
-    try {
-      if (!overlaySecurityPolicy || args.length !== 1) return;
-      assertOverlayRenderer(event);
-      const current = activeDictation;
-      const audio = overlaySecurityPolicy.parseKnownAudioMessage(
-        args[0],
-        current?.session.dictationId,
-      );
-      current?.session.acceptAudio(audio.sequence, new Uint8Array(audio.pcm));
-    } catch {
-      // Reject one-way audio without logging speech data or disrupting IPC.
-    }
+const registerIpc = () => {
+  registerAppIpc();
+  registerDictationIpc();
+};
+
+const deliverCompletedDictation = async (
+  update: DictationUpdate,
+  session: DictationSession,
+  sender: WebContents,
+) => {
+  const rawTranscript = update.finalTranscript?.trim();
+  if (!rawTranscript) return;
+  const finalTranscript = await refineTranscript(
+    rawTranscript,
+    activeOpenRouterApiKey,
+    { enabled: transcriptRefinementEnabled },
+  );
+  if (
+    isQuitting ||
+    activeDictation?.session !== session ||
+    activeDictation.sender !== sender
+  ) {
+    return;
+  }
+
+  const completedUpdate = { ...update, finalTranscript };
+  activeDictation = undefined;
+  if (!sender.isDestroyed()) {
+    sender.send(HUMM_IPC_CHANNELS.dictationUpdate, completedUpdate);
+  }
+  void clipboardDelivery.accept(completedUpdate, {
+    autoPaste: autoPasteEnabled,
   });
+  void stateStore
+    ?.addTranscript({
+      id: update.dictationId,
+      text: finalTranscript,
+      createdAt: new Date().toISOString(),
+    })
+    .then(broadcastSnapshot);
 };
 
 const isTerminalUpdate = ({ state }: DictationUpdate) =>
@@ -520,6 +645,7 @@ const showAppWindow = () => {
   if (!appWindow) return;
   if (appWindow.isMinimized()) appWindow.restore();
   appWindow.show();
+  snapshotDelivery.refresh();
   appWindow.focus();
 };
 
@@ -571,6 +697,19 @@ const createTray = () => {
   tray.on('click', showAppWindow);
 };
 
+const decryptStoredKey = async (encryptedKey: string | undefined) => {
+  if (!encryptedKey || !secureStorageAvailable) return undefined;
+  try {
+    const decrypted = await safeStorage.decryptStringAsync(
+      Buffer.from(encryptedKey, 'base64'),
+    );
+    const key = decrypted.result.trim();
+    return key ? { key, shouldReEncrypt: decrypted.shouldReEncrypt } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 const initializeSecureStorage = async () => {
   secureStorageAvailable = await safeStorage.isAsyncEncryptionAvailable();
   if (
@@ -581,26 +720,35 @@ const initializeSecureStorage = async () => {
   }
   if (!stateStore) return;
   const settings = stateStore.snapshot().settings;
-  if (settings.encryptedSarvamApiKey && secureStorageAvailable) {
-    try {
-      const decrypted = await safeStorage.decryptStringAsync(
-        Buffer.from(settings.encryptedSarvamApiKey, 'base64'),
-      );
-      activeSubscriptionKey = decrypted.result.trim() || undefined;
-      if (decrypted.shouldReEncrypt && activeSubscriptionKey) {
-        const encrypted = await safeStorage.encryptStringAsync(activeSubscriptionKey);
-        await stateStore.updateSettings({
-          encryptedSarvamApiKey: encrypted.toString('base64'),
-        });
-      }
-      return;
-    } catch {
-      activeSubscriptionKey = undefined;
-    }
+  const sarvamKey = await decryptStoredKey(settings.encryptedSarvamApiKey);
+  const openRouterKey = await decryptStoredKey(
+    settings.encryptedOpenRouterApiKey,
+  );
+  activeSubscriptionKey =
+    sarvamKey?.key ??
+    (settings.sarvamApiKeyRemoved
+      ? undefined
+      : process.env.SARVAM_API_SUBSCRIPTION_KEY?.trim() || undefined);
+  activeOpenRouterApiKey =
+    openRouterKey?.key ??
+    (settings.openRouterApiKeyRemoved
+      ? undefined
+      : process.env.OPENROUTER_API_KEY?.trim() || undefined);
+
+  const reEncryptedSettings: Parameters<
+    typeof stateStore.updateSettings
+  >[0] = {};
+  if (sarvamKey?.shouldReEncrypt) {
+    const encrypted = await safeStorage.encryptStringAsync(sarvamKey.key);
+    reEncryptedSettings.encryptedSarvamApiKey = encrypted.toString('base64');
   }
-  activeSubscriptionKey = settings.sarvamApiKeyRemoved
-    ? undefined
-    : process.env.SARVAM_API_SUBSCRIPTION_KEY?.trim() || undefined;
+  if (openRouterKey?.shouldReEncrypt) {
+    const encrypted = await safeStorage.encryptStringAsync(openRouterKey.key);
+    reEncryptedSettings.encryptedOpenRouterApiKey = encrypted.toString('base64');
+  }
+  if (Object.keys(reEncryptedSettings).length > 0) {
+    await stateStore.updateSettings(reEncryptedSettings);
+  }
 };
 
 const bootstrap = async () => {
@@ -608,6 +756,8 @@ const bootstrap = async () => {
   stateStore = await AppStateStore.open(
     path.join(app.getPath('userData'), APP_STATE_FILE),
   );
+  transcriptRefinementEnabled =
+    stateStore.snapshot().settings.transcriptRefinementEnabled;
   await initializeSecureStorage();
   await applyAutoPaste(stateStore.snapshot().settings.autoPaste);
   if (stateStore.snapshot().settings.autoPaste !== autoPasteEnabled) {

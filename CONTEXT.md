@@ -41,5 +41,5 @@ The relative monotonic timing markers collected during a Dictation to establish 
 _Avoid_: Performance score, benchmark
 
 **Transcript Refinement**:
-An optional later transformation of a Final Transcript intended to improve readability while preserving the raw Final Transcript as the fallback.
+An optional, user-controlled transformation of a Final Transcript that improves punctuation, capitalization, formatting, and clear dictation disfluencies before Clipboard Delivery and Transcript Ledger storage. When enabled, Refinement sends only Final Transcript text to the configured OpenRouter model; audio and Partial Transcripts remain ephemeral. When disabled, not configured, timed out, or failed, the raw Final Transcript is delivered unchanged.
 _Avoid_: Required completion step, transcription

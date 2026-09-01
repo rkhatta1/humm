@@ -18,8 +18,11 @@ export type TranscriptHistoryEntry = {
 export type AppSettingsSnapshot = {
   shortcut: string;
   autoPaste: boolean;
+  transcriptRefinementEnabled: boolean;
   sarvamApiKeyConfigured: boolean;
   sarvamApiKeyStoredSecurely: boolean;
+  openRouterApiKeyConfigured: boolean;
+  openRouterApiKeyStoredSecurely: boolean;
   secureStorageAvailable: boolean;
 };
 
@@ -31,8 +34,11 @@ export type AppSnapshot = {
 export type SaveSettingsCommand = {
   shortcut: string;
   autoPaste: boolean;
+  transcriptRefinementEnabled: boolean;
   sarvamApiKey?: string;
   removeSarvamApiKey?: boolean;
+  openRouterApiKey?: string;
+  removeOpenRouterApiKey?: boolean;
 };
 
 export type SaveSettingsResult = {
@@ -43,6 +49,7 @@ export type SaveSettingsResult = {
 export const DEFAULT_APP_SETTINGS = {
   shortcut: DEFAULT_SHORTCUT,
   autoPaste: false,
+  transcriptRefinementEnabled: true,
 } as const;
 
 export type HummAppBridge = {

@@ -19,10 +19,12 @@ it('persists settings and keeps only the latest 100 transcripts', async () => {
   directories.push(directory);
   const filePath = path.join(directory, 'state.json');
   const store = await AppStateStore.open(filePath);
+  assert.equal(store.snapshot().settings.transcriptRefinementEnabled, true);
 
   await store.updateSettings({
     autoPaste: true,
     shortcut: 'CTRL+ALT+SPACE',
+    transcriptRefinementEnabled: false,
   });
   for (let index = 0; index < 101; index += 1) {
     await store.addTranscript({
@@ -39,5 +41,6 @@ it('persists settings and keeps only the latest 100 transcripts', async () => {
   assert.equal(snapshot.history.at(-1)?.id, '1');
   assert.equal(snapshot.settings.shortcut, 'CTRL+ALT+SPACE');
   assert.equal(snapshot.settings.autoPaste, true);
+  assert.equal(snapshot.settings.transcriptRefinementEnabled, false);
   assert.equal(JSON.parse(await readFile(filePath, 'utf8')).version, 1);
 });

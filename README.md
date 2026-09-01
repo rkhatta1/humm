@@ -16,12 +16,16 @@ optional.
 - global configurable press-and-hold shortcut;
 - live Dictation overlay with Listening, Processing, Success, and Failure states;
 - clipboard delivery and opt-in Automatic Paste;
+- toggleable OpenRouter-powered Transcript Refinement with raw-text fallback;
 - local transcript history with copy/delete controls;
-- encrypted Sarvam API key storage when the desktop keyring is available;
+- encrypted Sarvam and OpenRouter API key storage when the desktop keyring is available;
 - background operation with a top-bar tray menu for **Open Humm** and **Quit**.
 
 Audio and Partial Transcripts are never stored. Final Transcripts and settings
-stay in Electron's local user-data directory.
+stay in Electron's local user-data directory. When Transcript Refinement is
+enabled and configured, Final Transcript text is sent to OpenRouter before
+delivery and local storage. Disabling it keeps Final Transcript delivery local
+and removes the cleanup delay.
 
 ## Build and install from source
 
@@ -63,6 +67,10 @@ pnpm start
 The setup command gives Electron's own Linux sandbox helper its required
 `root:root 4755` ownership/mode. Re-run it if reinstalling Electron replaces
 that helper. Humm never starts development with Chromium's sandbox disabled.
+
+Development can read `SARVAM_API_SUBSCRIPTION_KEY` and `OPENROUTER_API_KEY`
+from `.env.local`. That file is ignored and is not embedded in packaged builds;
+use the Settings pane to store keys for an installed app.
 
 Closing the window hides Humm. Use its top-bar icon to reopen it or quit it
 fully. On vanilla GNOME, an AppIndicator/StatusNotifier extension is required;
